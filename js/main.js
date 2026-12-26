@@ -225,19 +225,48 @@ $('#btn-clear-save').addEventListener('click', () => {
 });
 
 // ---------- 游戏控制 ----------
+function vibrate(pattern = 18) {
+  if (store.get().settings.vibrate === false) return;
+  try { navigator.vibrate?.(pattern); } catch { /* ignore */ }
+}
+
+function triggerUltimate() {
+  if (!engine || engine.state !== 'playing') return false;
+  if (engine.useUltimate()) {
+    sound.play('evolve');
+    vibrate([25, 30, 45]);
+    ui.toast(`✦ ${engine.ultActive?.name || '星能大招'}！`, 1800);
+    return true;
+  }
+  return false;
+}
+$('#btn-ult').addEventListener('click', e => { e.stopPropagation(); triggerUltimate(); });
+
+function tutorialSeen() {
+  try { return localStorage.getItem('starfall_tutorial_seen_v1') === '1'; } catch { return true; }
+}
+$('#btn-tutorial-ok').addEventListener('click', () => {
+  try { localStorage.setItem('starfall_tutorial_seen_v1', '1'); } catch { /* ignore */ }
+  ui.showOverlay('overlay-tutorial', false);
+  input.setEnabled(true);
+});
+
 function startRun(mode = currentMode, charId = selectedChar) {
   sound.unlock();
   engine = new GameEngine({ mode, charId, save: store.get() });
   observer.resetRunFlags();
   observer.syncEngine(engine, 0);
-  ui._lastBuildKey = null; ui._lastSynKey = null;
+  ui.clearTransient();
   renderer.camX = 0; renderer.camY = 0;
   speed = observer.unlocked ? observer.flags.speed : (store.get().settings.speed || 1);
   paused = false; acc = 0; running = true;
   input.reset();
   ui.hideAllOverlays();
   ui.showScreen('game');
-  input.setEnabled(true);
+  if (!tutorialSeen()) {
+    ui.showOverlay('overlay-tutorial', true);
+    input.setEnabled(false);
+  } else input.setEnabled(true);
   sound.startBgm();
   // 记录初始图鉴
   store.discover('weapon', engine.char.startWeapon);
@@ -288,6 +317,7 @@ input.onAction(k => {
   sound.unlock();
   if (!engine) return;
   if (k === 'escape' || k === 'p') { togglePause(); return; }
+  if (k === 'q') { triggerUltimate(); return; }
   if (engine.state === 'levelup' || engine.state === 'boon') {
     if (k === '1' || k === '2' || k === '3') pickChoice(Number(k) - 1);
     if (k === 'r' && engine.state === 'levelup') doReroll();
@@ -405,7 +435,7 @@ function consumeEvents() {
       case 'shoot': sound.play('shoot'); break;
       case 'pickup': sound.play('pickup'); break;
       case 'dodge': sound.play('dodge'); break;
-      case 'hurt': sound.play('hurt'); break;
+      case 'hurt': sound.play('hurt'); vibrate(35); break;
       case 'levelup':
         if (observer.flags.autoPilot && observer.autoChoose(engine)) {
           sound.play('select');
@@ -452,8 +482,33 @@ function consumeEvents() {
         break;
       case 'boss':
         sound.play('boss');
+        vibrate([40, 60, 80]);
+        ui.showBossBanner(ev.boss.def.name);
         ui.toast(`⚠ ${ev.boss.def.name} 降临`, 2800);
         discover('boss', ev.boss.type);
+        break;
+      case 'lore':
+        ui.showLore(ev.lore);
+        break;
+      case 'wave':
+        sound.play('event');
+        ui.toast(`⚠ 星潮警报 · 第 ${ev.index} 波（${ev.count} 只精英）`, 2600);
+        break;
+      case 'contract':
+        sound.play('dust');
+        vibrate(20);
+        ui.toast(`❖ 契约达成：${ev.contract.name} · ✦+${ev.reward?.dust || 0}`, 2600);
+        break;
+      case 'ultReady':
+        sound.play('event');
+        vibrate(30);
+        ui.toast(`✦ 星能已满：${ev.name} 就绪（Q）`, 2200);
+        break;
+      case 'ultimate':
+        vibrate([25, 30, 45]);
+        break;
+      case 'fever':
+        ui.showFever(ev.rank);
         break;
       case 'bossPhase': sound.play('event'); break;
       case 'bossDefeat':
@@ -494,7 +549,10 @@ function frame(ts) {
   if (!engine || !running) return;
   renderer.updateFps(dt);
   ui.fps = renderer.fpsAvg;
-  if (!paused && !observerPanelOpen && engine.state === 'playing') {
+  if (engine.hitStop > 0) {
+    engine.hitStop = Math.max(0, engine.hitStop - dt);
+  } else if (!paused && !observerPanelOpen && engine.state === 'playing') {
+    if (observer.flags.autoPilot && engine.energy >= engine.maxEnergy && engine.ultCd <= 0) triggerUltimate();
     acc += dt * speed;
     const step = 1 / 60;
     let n = 0;
@@ -534,6 +592,7 @@ window.Starfall = {
   get engine() { return engine; },
   startRun,
   go,
+  triggerUltimate,
   setSpeed: s => { speed = s; },
   consumeEvents,
   stepManual: (seconds, vec = { x: 0, y: 0 }) => {

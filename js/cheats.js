@@ -276,6 +276,7 @@ export class ObserverProtocol {
       `POS ${Math.round(p.x)},${Math.round(p.y)}  SPD ${Math.round(engine.moveSpeed)}`,
       `VEC ${this.lastVector.x.toFixed(2)},${this.lastVector.y.toFixed(2)}  THR ${Math.round(this.threatRadius)}`,
       `SYN ${engine.activeSynergies.length}  BOON ${engine.boons.length}  PICK ${this.autoPicks}`,
+      `ULT ${Math.round(engine.energy)}%  CTR ${engine.contracts.filter(c => c.done).length}/3  WAVE ${engine.waveIndex}`,
       `MODE ${this.flags.autoPilot ? 'AUTO' : 'MANUAL'} / ${this.flags.god ? 'GOD' : 'MORTAL'}`,
     ];
     return lines.join('\n');

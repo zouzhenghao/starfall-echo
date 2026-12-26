@@ -2,7 +2,7 @@
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
   ENEMIES, BOSSES, TALENTS, ACHIEVEMENTS, RARITY, MODE_NAMES, BOON_MAP, SYNERGY_MAP,
-  SYNERGIES, BOONS,
+  SYNERGIES, BOONS, ULTIMATES, COMBO_RANKS, LORE, CONTRACTS,
 } from './data.js';
 import { talentCost } from './storage.js';
 
@@ -92,17 +92,17 @@ export class UI {
   }
 
   renderCodex(save, tab = 'weapon') {
-    const dataMap = { weapon: WEAPONS, relic: RELICS, enemy: ENEMIES, boss: BOSSES, synergy: SYNERGIES, boon: BOONS };
+    const dataMap = { weapon: WEAPONS, relic: RELICS, enemy: ENEMIES, boss: BOSSES, synergy: SYNERGIES, boon: BOONS, lore: LORE };
     const seen = save.codex[tab] || [];
     const list = $('codex-list');
     list.innerHTML = dataMap[tab].map(item => {
-      const found = tab === 'synergy' || tab === 'boon' ? true : seen.includes(item.id);
+      const found = tab === 'synergy' || tab === 'boon' || tab === 'lore' ? true : seen.includes(item.id);
       const rarity = item.rarity || (item.isBoss || tab === 'synergy' || tab === 'boon' ? 'legend' : '');
       const rInfo = RARITY[rarity];
-      const title = found ? esc(item.name) : '？？？';
-      const desc = found ? esc(item.desc || item.passive || `${item.hp} 生命 · ${item.damage} 伤害 · ${item.speed} 速度`) : '在战斗中遭遇或获得后解锁';
+      const title = found ? esc(item.name || item.title) : '？？？';
+      const desc = found ? esc(item.desc || item.text || item.passive || `${item.hp} 生命 · ${item.damage} 伤害 · ${item.speed} 速度`) : '在战斗中遭遇或获得后解锁';
       return `<div class="info-card ${found ? '' : 'locked'}">
-        <div class="card-ico ${rInfo?.cls || ''}">${found ? item.icon : '?'}</div>
+        <div class="card-ico ${rInfo?.cls || ''}">${found ? (item.icon || '▤') : '?'}</div>
         <div class="card-main">
           <div class="card-title">${title} ${rInfo ? `<span class="tag ${rInfo.cls}">${rInfo.name}</span>` : ''}${item.evolved ? '<span class="tag legend">进化</span>' : ''}${found ? '<span class="tag done">已收录</span>' : ''}</div>
           <div class="card-desc">${desc}</div>
@@ -129,7 +129,17 @@ export class UI {
     }).join('');
   }
 
+  renderStatsOverview(save) {
+    const s = save.stats;
+    const winRate = s.runs ? Math.round((s.wins / s.runs) * 100) : 0;
+    $('stats-overview').innerHTML = [
+      ['总场次', s.runs], ['通关次数', s.wins], ['胜率', winRate + '%'],
+      ['累计击杀', s.kills], ['最长存活', fmtTime(s.bestTime)], ['最高评分', s.bestScore],
+    ].map(([k, v]) => `<div class="ov-cell"><span>${k}</span><b>${v}</b></div>`).join('');
+  }
+
   renderLeaderboard(save, tab = 'main') {
+    this.renderStatsOverview(save);
     const list = save.leaderboard[tab] || [];
     $('lb-list').innerHTML = list.length ? list.map((e, i) => {
       const c = CHARACTERS.find(x => x.id === e.charId);
@@ -151,6 +161,7 @@ export class UI {
     $('set-particles').value = s.particles; $('val-particles').textContent = { low: '精简', normal: '标准', high: '华丽' }[s.particles];
     $('set-lowperf').value = s.lowperf; $('val-lowperf').textContent = { auto: '自动', on: '省电', off: '画质' }[s.lowperf];
     $('set-speed').value = String(s.speed); $('val-speed').textContent = s.speed + '×';
+    $('set-vibrate').checked = s.vibrate !== false; $('val-vibrate').textContent = s.vibrate !== false ? '开' : '关';
     const bind = (id, key, parse) => {
       const el = $(id);
       el.oninput = el.onchange = () => onChange(key, parse(el));
@@ -162,6 +173,7 @@ export class UI {
     bind('set-particles', 'particles', el => el.value);
     bind('set-lowperf', 'lowperf', el => el.value);
     bind('set-speed', 'speed', el => Number(el.value));
+    bind('set-vibrate', 'vibrate', el => el.checked);
   }
 
   renderChoices(choices, onPick, rerolls, onReroll, boonMode = false) {
@@ -193,6 +205,32 @@ export class UI {
     rr.onclick = onReroll;
   }
 
+  clearTransient() {
+    this.loreUntil = 0; this.bossBannerUntil = 0; this.feverUntil = 0;
+    this._lastBuildKey = null; this._lastSynKey = null; this._lastContractKey = null;
+    ['hud-lore', 'hud-boss-banner', 'hud-fever', 'hud-event', 'hud-combo', 'hud-boss', 'telemetry-panel'].forEach(id => $(id)?.classList.add('hidden'));
+  }
+  showLore(lore) {
+    $('hud-lore').innerHTML = `<b>${esc(lore.title)}</b>${esc(lore.text)}`;
+    $('hud-lore').classList.remove('hidden');
+    this.loreUntil = performance.now() + 6500;
+  }
+  showBossBanner(name) {
+    const el = $('hud-boss-banner');
+    el.textContent = `⚠ ${name} 降临 ⚠`;
+    el.classList.remove('hidden');
+    el.style.animation = 'none';
+    void el.offsetWidth;
+    el.style.animation = '';
+    this.bossBannerUntil = performance.now() + 2400;
+  }
+  showFever(rank) {
+    const el = $('hud-fever');
+    el.textContent = `${rank} 级回响 · 狂热增益`;
+    el.classList.remove('hidden');
+    this.feverUntil = performance.now() + 2200;
+  }
+
   updateHud(engine, speed, dodgeCdRatio) {
     const p = engine.player;
     $('hud-hp-fill').style.width = `${Math.max(0, (p.hp / p.maxHp) * 100)}%`;
@@ -220,7 +258,34 @@ export class UI {
     }
     const combo = engine.stats.combo;
     $('hud-combo').classList.toggle('hidden', combo < 5);
-    if (combo >= 5) $('hud-combo').textContent = `${combo} 连击`;
+    if (combo >= 5) $('hud-combo').textContent = `${combo} 连击 · ${engine.comboRank}`;
+
+    // 星能大招
+    const ready = engine.energy >= engine.maxEnergy && engine.ultCd <= 0;
+    $('hud-energy-fill').style.width = `${Math.min(100, engine.energy)}%`;
+    $('hud-energy-fill').classList.toggle('ready', ready);
+    $('hud-energy-text').textContent = ready ? `✦ ${engine.char.name.split('·')[1]?.trim() || ''} 就绪 · 按 Q` : `星能 ${Math.floor(engine.energy)}%`;
+    const ultBtn = $('btn-ult');
+    ultBtn.classList.toggle('ready', ready);
+    const ultDef = ULTIMATES[engine.char.id];
+    $('ult-ico').textContent = ultDef?.icon || '✦';
+    $('ult-label').textContent = ready ? '释放' : (ultDef?.name?.slice(0, 2) || '星能');
+
+    // 契约进度
+    const cKey = engine.contracts.map(c => `${c.def.id}:${c.progress}:${c.done}`).join('|');
+    if (cKey !== this._lastContractKey) {
+      this._lastContractKey = cKey;
+      $('hud-contracts').innerHTML = engine.contracts.map(c =>
+        `<span class="contract-chip ${c.done ? 'done' : ''}">${c.done ? '✓' : c.def.icon} ${esc(c.def.name)} ${c.progress}/${c.def.goal}</span>`).join('');
+    }
+    const now = performance.now();
+    if (this.loreUntil && now > this.loreUntil) { this.loreUntil = 0; $('hud-lore').classList.add('hidden'); }
+    if (this.bossBannerUntil && now > this.bossBannerUntil) { this.bossBannerUntil = 0; $('hud-boss-banner').classList.add('hidden'); }
+    if (this.feverUntil && now > this.feverUntil) { this.feverUntil = 0; $('hud-fever').classList.add('hidden'); }
+    if (engine.fever > 0 && !this.feverUntil) {
+      $('hud-fever').textContent = `回响狂热 +${Math.round(engine.feverBonus * 100)}% 伤害 · ${engine.fever.toFixed(1)}s`;
+      $('hud-fever').classList.remove('hidden');
+    } else if (engine.fever <= 0 && !this.feverUntil) $('hud-fever').classList.add('hidden');
     const buildKey = engine.weapons.map(w => w.id + ':' + w.level).join('|');
     if (buildKey !== this._lastBuildKey) {
       this._lastBuildKey = buildKey;
@@ -264,7 +329,9 @@ export class UI {
       <div class="pb-row"><span>连携</span><span>${synergies}</span></div>
       <div class="pb-row"><span>祝福</span><span>${boons.join(' · ') || '暂无'}</span></div>
       <div class="pb-row"><span>伤害 / 攻速 / 暴击</span><span>×${engine.damageMult.toFixed(2)} / -${Math.round(engine.haste * 100)}% / ${Math.round(engine.critChance * 100)}%</span></div>
-      <div class="pb-row"><span>击杀 / DPS / 最大连击</span><span>${engine.stats.kills} / ~${engine.summary().dps} / ${engine.stats.maxCombo}</span></div>`;
+      <div class="pb-row"><span>击杀 / DPS / 最大连击</span><span>${engine.stats.kills} / ~${engine.summary().dps} / ${engine.stats.maxCombo}</span></div>
+      <div class="pb-row"><span>星能 / 大招</span><span>${Math.floor(engine.energy)}% · ${esc(ULTIMATES[engine.char.id]?.name || '')}</span></div>
+      <div class="pb-row"><span>回响契约</span><span>${engine.contracts.map(c => `${c.done ? '✓' : ''}${esc(c.def.name)} ${c.progress}/${c.def.goal}`).join(' · ')}</span></div>`;
   }
 
   renderResult(sum, save, rank) {
@@ -283,8 +350,11 @@ export class UI {
       ['击败星王', sum.bosses],
       ['平均 DPS', sum.dps || 0],
       ['最高连击', sum.maxCombo],
+      ['完成契约', `${sum.contractsDone || 0}/${sum.contractsTotal || 3}`],
+      ['星潮波次', sum.waveIndex || 0],
     ].map(([k, v]) => `<div class="res-cell"><span>${k}</span><b>${v}</b></div>`).join('');
     const notes = [];
+    if (sum.comboRank && ['S', 'SS'].includes(sum.comboRank)) notes.push(`❖ 连击评级 ${sum.comboRank}`);
     if (rank >= 0 && rank < 10) notes.push(`🏆 本地榜第 ${rank + 1} 名`);
     if (sum.evolutions > 0) notes.push(`✴ 武器进化 ×${sum.evolutions}`);
     if (sum.synergies?.length) notes.push(`❅ 连携 ×${sum.synergies.length}`);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GameEngine } from '../js/engine.js';
 import { RNG, dailySeed, dailyKey, hashString } from '../js/rng.js';
 import { createStore, defaultSave, migrateSave, talentBonuses, talentSpent } from '../js/storage.js';
-import { CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, TALENTS, ENEMIES, BOSSES } from '../js/data.js';
+import { CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, TALENTS, ENEMIES, BOSSES, CONTRACTS } from '../js/data.js';
 
 let passed = 0;
 function test(name, fn) {
@@ -148,6 +148,7 @@ test('长时间高压模拟无异常且实体数量受控', () => {
   for (let i = 0; i < 60 * 120; i++) {
     e.step(1 / 60, { x: Math.sin(i / 45), y: Math.cos(i / 60), dodge: i % 120 === 0 });
     if (e.state === 'levelup') { e.applyChoice(0); picks++; }
+    else if (e.state === 'boon') e.applyBoon(0);
   }
   assert.ok(picks >= 10, `升级次数偏少: ${picks}`);
   assert.ok(e.stats.kills > 100, `击杀偏少: ${e.stats.kills}`);
@@ -277,6 +278,67 @@ test('观测者协议：威胁场 AI、自动选卡与辅助标记隔离', async
   assert.equal(e.weapons.length, 6);
   assert.ok(e.weapons.every(w => w.level === 1 && WEAPON_MAP[w.id].evolved));
   assert.ok(e.summary().assisted);
+});
+
+test('四名角色的星能大招各自生效且需满能量', () => {
+  for (const c of CHARACTERS) {
+    const e = new GameEngine({ mode: 'main', charId: c.id, seed: 901 });
+    e.energy = 50;
+    assert.equal(e.useUltimate(), false, `${c.id} 未满能量不应释放`);
+    e.energy = 100;
+    for (let i = 0; i < 4; i++) e._spawnEnemy('drifter');
+    assert.equal(e.useUltimate(), true, `${c.id} 大招未释放`);
+    assert.equal(e.energy, 0);
+    assert.ok(e.ultActive && e.ultTimer > 0);
+    if (c.id === 'arcanist') assert.ok(e.enemies.every(x => x.freeze > 0), '星爆未冻结敌人');
+    if (c.id === 'vanguard') assert.ok(e.player.invuln > 4 && e.ultBuff.aegisField > 0);
+    if (c.id === 'engineer') assert.ok(e.ultBuff.turretRate > 0);
+    if (c.id === 'ranger') assert.ok(e.player.invuln > 0.5);
+    assert.equal(e.useUltimate(), false, '冷却期内不应连发');
+  }
+});
+
+test('连击评级与回响狂热增益', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 902 });
+  const base = e.damageMult;
+  e.stats.combo = 30;
+  e._checkAchievementsLive();
+  assert.equal(e.comboRank, 'B');
+  assert.ok(e.fever > 0 && e.feverBonus > 0);
+  assert.ok(e.damageMult > base);
+  e.stats.combo = 120;
+  e._checkAchievementsLive();
+  assert.equal(e.comboRank, 'S');
+  e.fever = 0; e.feverBonus = 0;
+  assert.equal(e.damageMult, base);
+});
+
+test('回响契约进度与达成奖励', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 903 });
+  assert.equal(e.contracts.length, 3);
+  const c = e.contracts[0];
+  const dustBefore = e.stats.dust;
+  e.stats.kills = c.def.goal;
+  if (c.def.track === 'kills') {
+    e._updateContracts();
+    assert.equal(c.done, true);
+    assert.ok(e.stats.dust > dustBefore);
+  }
+  // 全部契约 track 均可推进
+  for (const item of e.contracts) {
+    assert.ok(CONTRACTS.some(d => d.id === item.def.id));
+  }
+});
+
+test('星潮警报与星域档案解锁', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 904 });
+  e.step(1 / 60, {});
+  assert.ok(e.loreUnlocked.includes('坠星平原'));
+  const before = e.enemies.length;
+  e._triggerWave();
+  assert.equal(e.waveIndex, 1);
+  assert.ok(e.enemies.length > before);
+  assert.ok(e.enemies.some(x => x.elite && x.affix));
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

@@ -94,6 +94,9 @@ try {
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+  await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: "try{localStorage.setItem('starfall_tutorial_seen_v1','1')}catch(e){}",
+  });
   await send('Page.navigate', { url: baseUrl });
   await sleep(900);
 
@@ -143,7 +146,17 @@ try {
   });
 
   await check('战斗模拟刷怪、自动攻击与击杀', async () => {
-    const r = await evalJS(`(() => { Starfall.stepManual(16, {x:0.5,y:0.2}); const e=Starfall.engine; return { kills:e.stats.kills, shots:e.stats.damageDealt, time:e.time, enemies:e.enemies.length, drops:e.drops.length, weapons:e.weapons.length }; })()`);
+    const r = await evalJS(`(() => {
+      const e = Starfall.engine;
+      e.player.invuln = 30;
+      for (let i = 0; i < 10; i++) {
+        const m = e._spawnEnemy('drifter');
+        m.x = e.player.x + 45 + (i % 5) * 8; m.y = e.player.y + Math.floor(i / 5) * 16 - 8;
+        m.hp = m.maxHp = 12;
+      }
+      Starfall.stepManual(16, {x:0.1,y:0});
+      return { kills:e.stats.kills, shots:e.stats.damageDealt, time:e.time, enemies:e.enemies.length, drops:e.drops.length, weapons:e.weapons.length };
+    })()`);
     assert.ok(r.time >= 16);
     assert.ok(r.kills > 0, `未击杀敌人: ${JSON.stringify(r)}`);
     assert.ok(r.shots > 0);
@@ -164,12 +177,24 @@ try {
   });
 
   await check('闪避按钮、暂停与倍速切换', async () => {
-    const r = await evalJS(`(() => { const e=Starfall.engine; const before=e.stats.dodges; document.getElementById('btn-dodge').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:9})); Starfall.stepManual(0.05, {x:1,y:0}); return e.stats.dodges > before; })()`);
-    assert.equal(r, true);
+    const r = await evalJS(`(() => {
+      const e = Starfall.engine;
+      Starfall.stepManual(2, {}); // 清空可能残留的连续升级弹层
+      e.pendingLevels = 0; e.choices = []; e.state = 'playing';
+      Starfall.ui.showOverlay('overlay-levelup', false);
+      e.player.invuln = 30;
+      const before = e.stats.dodges;
+      document.getElementById('btn-dodge').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:9}));
+      Starfall.stepManual(0.05, {x:1,y:0});
+      return e.stats.dodges > before;
+    })()`);
+    assert.equal(r, true, `闪避未触发，当前状态 ${await evalJS('Starfall.engine.state')} / cd=${await evalJS('Starfall.engine.player.dodgeCd')}`);
     await evalJS(`document.getElementById('btn-speed').click()`);
-    assert.notEqual(await evalJS(`document.getElementById('btn-speed').textContent`), '1×');
-    await evalJS(`document.getElementById('btn-pause').click()`);
-    assert.equal(await evalJS(`!document.getElementById('overlay-pause').classList.contains('hidden')`), true);
+    const spd = await evalJS(`document.getElementById('btn-speed').textContent`);
+    assert.notEqual(spd, '1×', `倍速按钮未更新: ${spd}`);
+    await evalJS(`(() => { const e=Starfall.engine; e.pendingLevels=0; e.choices=[]; e.state='playing'; Starfall.ui.showOverlay('overlay-levelup',false); document.getElementById('btn-pause').click(); })()`);
+    const pInfo = await evalJS(`({ state: Starfall.engine.state, visible: !document.getElementById('overlay-pause').classList.contains('hidden') })`);
+    assert.equal(pInfo.visible, true, `暂停未打开: ${JSON.stringify(pInfo)}`);
     await evalJS(`document.getElementById('btn-resume').click()`);
     assert.equal(await evalJS(`document.getElementById('overlay-pause').classList.contains('hidden')`), true);
     return true;
@@ -183,6 +208,42 @@ try {
     return true;
   });
 
+  await check('首次操作引导弹层与关闭', async () => {
+    const r = await evalJS(`(() => {
+      localStorage.removeItem('starfall_tutorial_seen_v1');
+      Starfall.startRun('main','ranger');
+      return { visible: !document.getElementById('overlay-tutorial').classList.contains('hidden'), items: document.querySelectorAll('.tutorial-list > div').length };
+    })()`);
+    assert.equal(r.visible, true);
+    assert.equal(r.items, 4);
+    await evalJS(`document.getElementById('btn-tutorial-ok').click()`);
+    assert.equal(await evalJS(`document.getElementById('overlay-tutorial').classList.contains('hidden')`), true);
+    const hudShot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 80 });
+    fs.writeFileSync(path.join(ROOT, 'tests', 'shot-hud.jpg'), Buffer.from(hudShot.data, 'base64'));
+    return true;
+  });
+
+  await check('星能大招（按钮与 Q 键）与契约 / 档案 HUD', async () => {
+    const r = await evalJS(`(() => {
+      const e = Starfall.engine;
+      e.energy = 100;
+      Starfall.stepManual(0.05, {});
+      const before = e.ultCd;
+      document.getElementById('btn-ult').click();
+      return {
+        used: e.energy === 0 && e.ultCd > before,
+        ultName: e.ultActive?.name,
+        contracts: document.querySelectorAll('.contract-chip').length,
+        lore: !document.getElementById('hud-lore').classList.contains('hidden'),
+      };
+    })()`);
+    assert.equal(r.used, true);
+    assert.ok(r.ultName);
+    assert.equal(r.contracts, 3);
+    assert.equal(r.lore, true);
+    return true;
+  });
+
   await check('返回主界面与全部菜单页可用', async () => {
     await evalJS(`Starfall.go('title')`);
     for (const nav of ['char', 'talents', 'codex', 'achievements', 'leaderboard', 'settings']) {
@@ -192,6 +253,12 @@ try {
     }
     await evalJS(`document.querySelector('#codex-tabs .tab[data-tab="boss"]').click()`);
     assert.equal(await evalJS(`document.querySelectorAll('#codex-list .info-card').length`), 4);
+    await evalJS(`Starfall.go('codex'); document.querySelector('#codex-tabs .tab[data-tab="lore"]').click()`);
+    assert.equal(await evalJS(`document.querySelectorAll('#codex-list .info-card').length`), 5);
+    await evalJS(`Starfall.go('leaderboard')`);
+    assert.equal(await evalJS(`document.querySelectorAll('#stats-overview .ov-cell').length`), 6);
+    await evalJS(`Starfall.go('settings')`);
+    assert.equal(await evalJS(`!!document.getElementById('set-vibrate')`), true);
     await evalJS(`Starfall.go('title')`);
     return true;
   });

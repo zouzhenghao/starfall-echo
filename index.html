@@ -84,6 +84,7 @@
               <span id="hud-hp-text" class="hud-hp-text">100/100</span>
             </div>
             <div class="hud-xp-bar"><div id="hud-xp-fill" class="hud-xp-fill"></div></div>
+            <div class="hud-energy-bar"><div id="hud-energy-fill" class="hud-energy-fill"></div><span id="hud-energy-text">星能 0%</span></div>
             <div class="hud-badges">
               <span id="hud-level" class="hud-badge">Lv.1</span>
               <span id="hud-kills" class="hud-badge">☠ 0</span>
@@ -108,7 +109,11 @@
           <div class="boss-bar"><div id="hud-boss-fill"></div></div>
         </div>
         <div id="hud-event" class="hud-event hidden"></div>
+        <div id="hud-boss-banner" class="hud-boss-banner hidden"></div>
+        <div id="hud-lore" class="hud-lore hidden"></div>
         <div id="hud-combo" class="hud-combo hidden"></div>
+        <div id="hud-fever" class="hud-fever hidden"></div>
+        <div id="hud-contracts" class="hud-contracts"></div>
         <div id="hud-build" class="hud-build"></div>
         <div id="hud-synergy" class="hud-synergy"></div>
         <div id="hud-weapon-ready" class="hud-weapon-ready hidden"></div>
@@ -116,6 +121,7 @@
 
       <div id="joystick-zone" class="joystick-zone">
         <div id="joystick-base" class="joystick-base hidden"><div id="joystick-knob" class="joystick-knob"></div></div>
+        <button id="btn-ult" class="ult-btn" aria-label="星能大招"><span id="ult-ico">✦</span><small id="ult-label">星能</small></button>
         <button id="btn-dodge" class="dodge-btn" aria-label="闪避">↯<small id="dodge-cd"></small></button>
       </div>
     </div>
@@ -216,6 +222,20 @@
           <button id="btn-result-home" class="btn btn-ghost btn-wide">返回主界面</button>
         </div>
       </div>
+    <!-- 首次操作引导 -->
+    <div id="overlay-tutorial" class="overlay hidden">
+      <div class="modal tutorial-modal">
+        <div class="result-badge">◈</div>
+        <h2>星环生存指南</h2>
+        <p class="modal-sub">三分钟上手，把余下的时间交给构筑与走位</p>
+        <div class="tutorial-list">
+          <div><b>① 移动</b><span>手指按住屏幕任意处拖动即出现摇杆，电脑用 WASD / 方向键</span></div>
+          <div><b>② 闪避</b><span>右下角 ↯ 按钮或空格 / Shift，短暂无敌并提升暴击</span></div>
+          <div><b>③ 星能大招</b><span>击杀充能，满 100% 点 ✦ 按钮或按 Q 释放角色专属终结技</span></div>
+          <div><b>④ 升级与契约</b><span>拾取晶体三选一强化，左上角契约达成即领额外奖励</span></div>
+        </div>
+        <button id="btn-tutorial-ok" class="btn btn-primary btn-wide">开始远征</button>
+      </div>
     </div>
   </section>
 
@@ -239,6 +259,7 @@
       <button class="tab" data-tab="boon">祝福</button>
       <button class="tab" data-tab="enemy">异体</button>
       <button class="tab" data-tab="boss">星王</button>
+      <button class="tab" data-tab="lore">档案</button>
     </div>
     <div class="scroll-body"><div id="codex-list" class="card-list"></div></div>
   </section>
@@ -257,7 +278,10 @@
       <button class="tab" data-tab="endless">无尽</button>
       <button class="tab" data-tab="daily">每日</button>
     </div>
-    <div class="scroll-body"><div id="lb-list" class="lb-list"></div></div>
+    <div class="scroll-body">
+      <div id="stats-overview" class="stats-overview"></div>
+      <div id="lb-list" class="lb-list"></div>
+    </div>
   </section>
 
   <!-- ============ 设置 ============ -->
@@ -272,6 +296,7 @@
         <label class="setting-row"><span>粒子特效<b id="val-particles">标准</b></span><select id="set-particles"><option value="low">精简</option><option value="normal">标准</option><option value="high">华丽</option></select></label>
         <label class="setting-row"><span>性能模式<b id="val-lowperf">自动</b></span><select id="set-lowperf"><option value="auto">自动</option><option value="on">省电优先</option><option value="off">画质优先</option></select></label>
         <label class="setting-row"><span>默认倍速<b id="val-speed">1×</b></span><select id="set-speed"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+        <label class="setting-row"><span>手机触觉反馈<b id="val-vibrate">开</b></span><input id="set-vibrate" type="checkbox"></label>
       </div>
       <div class="settings-group">
         <button id="btn-export-save" class="btn btn-ghost btn-wide">⤓ 导出存档（JSON）</button>

@@ -12,7 +12,7 @@ export function defaultSave() {
     talents: {},
     settings: {
       sfx: 70, bgm: 45, shake: true, dmg: true,
-      particles: 'normal', lowperf: 'auto', speed: 1,
+      particles: 'normal', lowperf: 'auto', speed: 1, vibrate: true,
     },
     codex: { weapon: [], relic: [], enemy: [], boss: [] },
     achievements: [],
@@ -61,6 +61,7 @@ export function migrateSave(raw) {
   if (!['low', 'normal', 'high'].includes(s.particles)) s.particles = 'normal';
   if (!['auto', 'on', 'off'].includes(s.lowperf)) s.lowperf = 'auto';
   s.speed = [1, 1.5, 2].includes(Number(s.speed)) ? Number(s.speed) : 1;
+  s.vibrate = s.vibrate !== false;
   return out;
 }
 

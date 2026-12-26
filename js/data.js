@@ -244,3 +244,47 @@ export const AFFIXES = [
   { id: 'volatile', name: '爆裂', color: '#ff6b8a', desc: '死亡时引发范围爆炸' },
   { id: 'splitting', name: '增殖', color: '#c78cff', desc: '死亡时分裂出两只幼体' },
 ];
+
+// 角色专属星能大招（击杀充能，满 100 可释放）
+export const ULTIMATES = {
+  ranger: { name: '星轨突袭', icon: '➶', desc: '向朝向高速冲刺贯穿，沿途撒下脉冲弹幕并短暂无敌', duration: 0.45 },
+  engineer: { name: '炮台过载', icon: '⚙', desc: '6 秒内炮台射速 ×3，并立即充满护盾', duration: 6 },
+  arcanist: { name: '回响星爆', icon: '✧', desc: '冻结全屏异体并引爆星爆冲击，造成大额范围伤害', duration: 0.45 },
+  vanguard: { name: '不动壁垒', icon: '⛨', desc: '5 秒无敌，周身震荡场持续击退并碾碎近身异体', duration: 5 },
+};
+
+// 连击评级与回响狂热
+export const COMBO_RANKS = [
+  { min: 0, rank: 'D', color: '#93a4c8', bonus: 0 },
+  { min: 10, rank: 'C', color: '#5ee7ff', bonus: 0 },
+  { min: 25, rank: 'B', color: '#6ee7a8', bonus: 0.15 },
+  { min: 50, rank: 'A', color: '#ffcb6b', bonus: 0.25 },
+  { min: 100, rank: 'S', color: '#ff8f9c', bonus: 0.35 },
+  { min: 200, rank: 'SS', color: '#c78cff', bonus: 0.45 },
+];
+
+// 局内「回响契约」：开局抽取 3 项，达成即领奖
+export const CONTRACTS = [
+  { id: 'hunt40', name: '清剿协议', icon: '☠', desc: '单局击杀 40 名异体', track: 'kills', goal: 40, reward: { dust: 30, energy: 35 } },
+  { id: 'hunt180', name: '星环扫荡', icon: '✹', desc: '单局击杀 180 名异体', track: 'kills', goal: 180, reward: { dust: 80, heal: 25 } },
+  { id: 'combo30', name: '连锁回响', icon: '⌁', desc: '达成 30 连击', track: 'combo', goal: 30, reward: { dust: 45, energy: 50 } },
+  { id: 'dodge8', name: '幽影步法', icon: '↯', desc: '成功闪避 8 次', track: 'dodges', goal: 8, reward: { dust: 35, energy: 40 } },
+  { id: 'lv8', name: '快速共鸣', icon: '✧', desc: '升至 8 级', track: 'level', goal: 8, reward: { dust: 40, heal: 20 } },
+  { id: 'lv18', name: '深空共识', icon: '⌅', desc: '升至 18 级', track: 'level', goal: 18, reward: { dust: 90, reroll: 1 } },
+  { id: 'survive3', name: '三分钟坚守', icon: '☼', desc: '存活 3 分钟', track: 'time', goal: 180, reward: { dust: 45, heal: 20 } },
+  { id: 'survive6', name: '六分钟星援', icon: '☾', desc: '存活 6 分钟', track: 'time', goal: 360, reward: { dust: 90, energy: 60 } },
+  { id: 'evolve1', name: '共鸣觉醒', icon: '✴', desc: '进化 1 把武器', track: 'evolutions', goal: 1, reward: { dust: 100, heal: 30 } },
+  { id: 'synergy1', name: '双刃合鸣', icon: '❅', desc: '激活 1 组武器连携', track: 'synergies', goal: 1, reward: { dust: 100, reroll: 1 } },
+  { id: 'boss1', name: '星王猎手', icon: '♛', desc: '击败 1 位星王', track: 'bosses', goal: 1, reward: { dust: 120, heal: 40 } },
+  { id: 'nohit2', name: '静默航行', icon: '⛨', desc: '连续 120 秒未受伤害', track: 'noHitStreak', goal: 120, reward: { dust: 80, energy: 100 } },
+];
+
+// 星域档案：进入新星域时解锁并播报
+export const LORE = [
+  { biome: '坠星平原', title: '档案 01 · 坠星之夜', text: '星环在那一夜断裂。拾荒者从残骸里醒来，手边只剩一把脉冲枪，和无边无际的漂蚀体。' },
+  { biome: '锈铁裂谷', title: '档案 02 · 旧舰坟场', text: '这里沉睡着上一代远征舰。铁壳巨兽吞食着舰体，也吞食着没能离开的人留下的坐标。' },
+  { biome: '霜蚀回廊', title: '档案 03 · 冻结的信号', text: '低温把最后一段求救广播封在冰里。回响观测员说：信号里藏着星环真正崩塌的原因。' },
+  { biome: '熔核深空', title: '档案 04 · 熔炉之心', text: '越靠近星核，异体越是狂暴。它们的巢母在熔岩里孵化，像在替某个人催促结局。' },
+  { biome: '终焉星环', title: '档案 05 · 终焉回响', text: '所有坠落终将回到同一点。星环终焉王在那里等待，而你已经把一路的碎片谱成了回响。' },
+];
+export const LORE_MAP = Object.fromEntries(LORE.map(l => [l.biome, l]));

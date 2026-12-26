@@ -3,6 +3,7 @@
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
   ENEMIES, BOSSES, BIOMES, EVENTS, SYNERGIES, SYNERGY_MAP, BOONS, AFFIXES,
+  ULTIMATES, COMBO_RANKS, CONTRACTS, LORE_MAP,
 } from './data.js';
 import { RNG, dailySeed, dailyKey } from './rng.js';
 import { talentBonuses } from './storage.js';
@@ -88,6 +89,27 @@ export class GameEngine {
     this.boonChoices = [];
     this.podTimer = 75;
     this.synergyCounters = {};
+
+    // v1.2.0：星能大招、狂热评级、回响契约、星潮与档案
+    this.energy = 0;
+    this.maxEnergy = 100;
+    this.ultActive = null;
+    this.ultTimer = 0;
+    this.ultCd = 0;
+    this.ultBuff = { turretRate: 0, aegisField: 0 };
+    this.fever = 0;
+    this.feverBonus = 0;
+    this.comboRank = 'D';
+    this.noHitStreak = 0;
+    this.waveTimer = 90;
+    this.waveIndex = 0;
+    this._endlessBossIdx = 0;
+    this.hitStop = 0;
+    this.loreUnlocked = [];
+    this.contracts = this.rng.shuffle(CONTRACTS).slice(0, 3).map(def => ({
+      def, progress: 0, done: false,
+    }));
+    this.lastBiome = null;
     this.stats = {
       kills: 0, score: 0, dust: 0, damageDealt: 0, damageTaken: 0,
       dodges: 0, maxCombo: 0, combo: 0, comboTimer: 0,
@@ -115,7 +137,6 @@ export class GameEngine {
     this._gridDirty = true;
     this._damageMap = new Map(); // 轨道/光环武器对每个敌人的命中冷却
     this.vortexes = [];
-    this.lastBiome = BIOMES[0].name;
   }
 
   emit(type, data = {}) { this.events.push({ type, ...data }); }
@@ -140,11 +161,12 @@ export class GameEngine {
       m *= 1 + this.relics.overdrive * 0.45;
     }
     if (this.boons.includes('starheart')) m *= 1.2;
+    if (this.feverBonus) m *= 1 + this.feverBonus;
     if (this.activeEvent && this.activeEvent.id === 'frenzy') m *= 1.15;
     return m;
   }
   get haste() {
-    let h = Math.min(0.62, this.relicSum('haste') + this.boonEffects.chrono) + this.cheatHaste;
+    let h = Math.min(0.62, this.relicSum('haste') + this.boonEffects.chrono) + this.cheatHaste + this.feverBonus * 0.4;
     if (this.relics.overdrive && this.player.hp / this.player.maxHp < 0.4) h += 0.2 * this.relics.overdrive;
     if (this.activeEvent && this.activeEvent.id === 'frenzy') h += 0.35;
     return h;
@@ -292,6 +314,23 @@ export class GameEngine {
     if (p.dodgeCd > 0) p.dodgeCd -= dt;
     if (p.dodgeTime > 0) p.dodgeTime -= dt;
     if (this.eventBannerTimer > 0) this.eventBannerTimer -= dt;
+    if (this.ultCd > 0) this.ultCd -= dt;
+    if (this.ultTimer > 0) {
+      this.ultTimer -= dt;
+      this._updateUltimate(dt);
+      if (this.ultTimer <= 0) { this.ultActive = null; this.ultBuff.turretRate = 0; this.ultBuff.aegisField = 0; }
+    }
+    if (this.fever > 0) {
+      this.fever -= dt;
+      if (this.fever <= 0) { this.fever = 0; this.feverBonus = 0; }
+    }
+    this.noHitStreak += dt;
+    this.waveTimer -= dt;
+    if (this.waveTimer <= 0) {
+      this.waveTimer = 90;
+      this._triggerWave();
+    }
+    this._updateContracts();
     p.regenAcc += dt * (this.talent.regen + this.relicSum('regen'));
     if (p.regenAcc >= 1) {
       const heal = Math.floor(p.regenAcc);
@@ -309,6 +348,125 @@ export class GameEngine {
       this.lastBiome = biome.name;
       this.eventBannerTimer = 2.8;
       this.emit('biome', { name: biome.name });
+      const lore = LORE_MAP[biome.name];
+      if (lore && !this.loreUnlocked.includes(lore.biome)) {
+        this.loreUnlocked.push(lore.biome);
+        this.emit('lore', { lore });
+      }
+    }
+  }
+
+  _triggerWave() {
+    this.waveIndex++;
+    const count = Math.min(7, 3 + Math.floor(this.waveIndex / 2));
+    this.eventBannerTimer = 3;
+    for (let i = 0; i < count; i++) {
+      const e = this._spawnEnemy();
+      e.elite = true;
+      e.affix = this.rng.pick(AFFIXES).id;
+      e.hp = e.maxHp = Math.round(e.maxHp * 1.6);
+      e.x += this.rng.range(-30, 30); e.y += this.rng.range(-30, 30);
+    }
+    this.emit('wave', { index: this.waveIndex, count });
+  }
+
+  _updateContracts() {
+    for (const c of this.contracts) {
+      if (c.done) continue;
+      const s = this.stats;
+      let v = 0;
+      switch (c.def.track) {
+        case 'kills': v = s.kills; break;
+        case 'combo': v = s.maxCombo; break;
+        case 'dodges': v = s.dodges; break;
+        case 'level': v = this.player.level; break;
+        case 'time': v = this.time; break;
+        case 'evolutions': v = s.evolutions; break;
+        case 'synergies': v = this.activeSynergies.length; break;
+        case 'bosses': v = s.bossesKilled; break;
+        case 'noHitStreak': v = this.noHitStreak; break;
+        default: break;
+      }
+      c.progress = Math.min(c.def.goal, v);
+      if (c.progress >= c.def.goal) {
+        c.done = true;
+        const r = c.def.reward || {};
+        if (r.dust) this.stats.dust += r.dust;
+        if (r.heal) this.player.hp = Math.min(this.player.maxHp, this.player.hp + r.heal);
+        if (r.energy) this._gainEnergy(r.energy);
+        if (r.reroll) this.rerolls += r.reroll;
+        this.emit('contract', { contract: c.def, reward: r });
+      }
+    }
+  }
+
+  _gainEnergy(amount) {
+    const before = this.energy;
+    this.energy = Math.min(this.maxEnergy, this.energy + amount);
+    if (before < this.maxEnergy && this.energy >= this.maxEnergy) this.emit('ultReady', { name: ULTIMATES[this.char.id].name });
+  }
+
+  useUltimate() {
+    if (this.state !== 'playing' || this.energy < this.maxEnergy || this.ultCd > 0) return false;
+    const def = ULTIMATES[this.char.id];
+    if (!def) return false;
+    this.energy = 0;
+    this.ultActive = def;
+    this.ultTimer = def.duration;
+    this.ultCd = def.duration + 1;
+    const p = this.player;
+    switch (this.char.id) {
+      case 'ranger': {
+        p.dodgeTime = def.duration;
+        p.invuln = Math.max(p.invuln, 0.8);
+        const a = Math.atan2(p.facingY, p.facingX);
+        for (let i = 0; i < 24; i++) {
+          const ang = a + (i - 11.5) * 0.13;
+          this._spawnBullet({
+            x: p.x, y: p.y, vx: Math.cos(ang) * 640, vy: Math.sin(ang) * 640,
+            damage: 34 * this.damageMult, radius: 7, pierce: 3, bounce: 0, life: 1.3, color: '#5ee7ff',
+          });
+        }
+        this.effects.push({ kind: 'nova', x: p.x, y: p.y, radius: 140, color: '#5ee7ff', life: 0.45, maxLife: 0.45 });
+        break;
+      }
+      case 'engineer':
+        this.ultBuff.turretRate = def.duration;
+        p.shield = p.maxShield;
+        this.effects.push({ kind: 'nova', x: p.x, y: p.y, radius: 170, color: '#a78bfa', life: 0.45, maxLife: 0.45 });
+        break;
+      case 'arcanist': {
+        for (const e of this.enemies) {
+          if (dist2(p.x, p.y, e.x, e.y) < 620 ** 2) e.freeze = Math.max(e.freeze, 2.5);
+        }
+        this._explosion(p.x, p.y, 540, 78 * this.damageMult, '#9be9ff');
+        break;
+      }
+      case 'vanguard':
+        this.ultBuff.aegisField = def.duration;
+        p.invuln = Math.max(p.invuln, def.duration);
+        this.effects.push({ kind: 'nova', x: p.x, y: p.y, radius: 180, color: '#ffcb6b', life: 0.5, maxLife: 0.5 });
+        break;
+      default: break;
+    }
+    this._shake(12);
+    this.emit('ultimate', { name: def.name, icon: def.icon });
+    return true;
+  }
+
+  _updateUltimate(dt) {
+    const p = this.player;
+    if (this.ultBuff.aegisField > 0) {
+      for (const e of this.grid.query(p.x, p.y, 190, this.tmp)) {
+        const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
+        if (d < 170) {
+          if (!e.isBoss) { e.x += (e.x - p.x) / d * 120 * dt; e.y += (e.y - p.y) / d * 120 * dt; }
+          if (this.time - (this._damageMap.get('ult:' + e.id) || -10) > 0.2) {
+            this._damageMap.set('ult:' + e.id, this.time);
+            this._damageEnemy(e, 24 * this.damageMult, { critable: false });
+          }
+        }
+      }
     }
   }
 
@@ -320,7 +478,9 @@ export class GameEngine {
     if (len > 1) { ix /= len; iy /= len; }
     if (len > 0.08) { p.facingX = ix / Math.max(0.001, len); p.facingY = iy / Math.max(0.001, len); }
 
-    if (input.dodge && p.dodgeCd <= 0 && len > 0.08) {
+    if (input.dodge && p.dodgeCd <= 0) {
+      // 静止时沿朝向闪避，避免移动端轻点闪避被吞掉
+      if (len <= 0.08) { ix = p.facingX; iy = p.facingY; }
       p.dodgeCd = p.dodgeMax;
       p.dodgeTime = 0.24;
       p.invuln = Math.max(p.invuln, 0.36);
@@ -395,7 +555,7 @@ export class GameEngine {
     } else {
       // 无尽模式每 180 秒递增强度召唤 Boss
       const idx = Math.floor(t / 180);
-      if (idx > this._endlessBossIdx || this._endlessBossIdx === undefined) {
+      if (idx > this._endlessBossIdx) {
         this._endlessBossIdx = idx;
         const base = BOSSES[(idx - 1) % BOSSES.length] || BOSSES[0];
         this._spawnBoss({ ...base, time: t, hp: Math.round(base.hp * (1 + (idx - 1) * 1.35)) }, idx);
@@ -741,7 +901,7 @@ export class GameEngine {
       if (t.cd <= 0) {
         const target = this._nearestEnemy(t.x, t.y, 380);
         if (target) {
-          t.cd = Math.max(0.18, st.cooldown * 1.15);
+          t.cd = Math.max(0.18, st.cooldown * 1.15 / (this.ultBuff.turretRate > 0 ? 3 : 1));
           const a = Math.atan2(target.y - t.y, target.x - t.x);
           t.angle = a;
           const beehive = this.hasSynergy('beehive');
@@ -874,6 +1034,7 @@ export class GameEngine {
     this.stats.comboTimer = 3.2;
     if (this.stats.combo > this.stats.maxCombo) this.stats.maxCombo = this.stats.combo;
     this.stats.score += Math.round((e.isBoss ? e.score : e.xp * 4) * (1 + Math.min(1.5, this.stats.combo / 60)));
+    this._gainEnergy(e.isBoss ? 35 : e.elite ? 7 : 0.6);
 
     const dustMul = this.activeEvent?.id === 'gold' ? 1.6 : 1;
     const dustVal = (e.isBoss ? 45 : e.elite ? 8 : this.rng.chance(0.16) ? 1 : 0) * dustMul;
@@ -927,6 +1088,7 @@ export class GameEngine {
       if (idx >= 0) this.bossSchedule[idx].defeated = true;
       this.boss = null;
       this.pendingBoon = true;
+      this.hitStop = 0.11;
       this.emit('bossDefeat', { boss: e });
     }
   }
@@ -1122,6 +1284,7 @@ export class GameEngine {
     p.invuln = 0.55;
     this.stats.damageTaken += dmg;
     this.stats.combo = 0;
+    this.noHitStreak = 0;
     if (this.time < 180) this.stats.noHit3 = false;
     this.stats.hitAt = this.time;
     if (p.shield > 0) {
@@ -1378,6 +1541,16 @@ export class GameEngine {
 
   _checkAchievementsLive() {
     if (this.stats.noHit3 && this.time >= 180) this.stats.noHit3 = false; // 3 分钟内未受伤才算
+    let rank = COMBO_RANKS[0];
+    for (const r of COMBO_RANKS) if (this.stats.combo >= r.min) rank = r;
+    if (rank.rank !== this.comboRank) {
+      this.comboRank = rank.rank;
+      if (rank.bonus > 0 && rank.bonus > this.feverBonus) {
+        this.fever = 5.5;
+        this.feverBonus = rank.bonus;
+        this.emit('fever', { rank: rank.rank, bonus: rank.bonus });
+      }
+    }
     if (this.stats.maxCombo >= 50) this.emit('ach', { id: 'combo50' });
     if (this.stats.dodges >= 20) this.emit('ach', { id: 'dodge20' });
     if (this.weapons.length >= 6) this.emit('ach', { id: 'sixweapons' });
@@ -1404,6 +1577,11 @@ export class GameEngine {
       relics: { ...this.relics },
       synergies: this.activeSynergies.map(s => s.id),
       boons: [...this.boons],
+      contractsDone: this.contracts.filter(c => c.done).length,
+      contractsTotal: this.contracts.length,
+      waveIndex: this.waveIndex,
+      loreUnlocked: [...this.loreUnlocked],
+      comboRank: this.comboRank,
       assisted: this.assisted,
       assistFlags: [...this.assistFlags],
     };
