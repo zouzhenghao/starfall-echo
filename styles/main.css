@@ -444,6 +444,17 @@ b { font-weight: 700; }
 .pq-row .obs-toggle { min-width: 76px; padding: 5px 10px; font-size: 11px; }
 .pause-build .pb-row { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid rgba(126,168,255,.08); }
 .pause-build .pb-row span:last-child { color: var(--amber); font-weight: 700; }
+.diff-select { margin: 12px 0 4px; padding: 11px 12px; border: 1px solid rgba(126,168,255,.18); border-radius: 13px; background: rgba(10,20,42,.62); }
+.diff-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 800; color: var(--muted); }
+.diff-pills { display: flex; gap: 5px; }
+.diff-pills button { padding: 6px 10px; font-size: 11px; font-weight: 800; border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid var(--panel-border); color: var(--muted); }
+.diff-pills button.active { background: rgba(94,231,255,.18); border-color: var(--cyan); color: #eafcff; }
+.diff-pills button[data-diff="hard"].active { background: rgba(255,203,107,.18); border-color: var(--amber); color: #fff3d6; }
+.diff-pills button[data-diff="nightmare"].active { background: rgba(255,107,138,.2); border-color: #ff6b8a; color: #ffe3ea; }
+.diff-desc { margin: 7px 0 0; font-size: 11px; color: var(--dim); line-height: 1.5; }
+.hud-diff { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: rgba(255,203,107,.18); color: var(--amber); border: 1px solid rgba(255,203,107,.45); }
+.hud-diff.nightmare { background: rgba(255,107,138,.2); color: #ff9db1; border-color: rgba(255,107,138,.6); }
+
 .result-assisted {
   font-size: 11px; font-weight: 800; color: #b8f4ff; margin-bottom: 14px;
   background: rgba(94, 231, 255, .1); border: 1px solid rgba(94, 231, 255, .4);

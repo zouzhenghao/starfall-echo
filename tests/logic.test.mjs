@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GameEngine } from '../js/engine.js';
 import { RNG, dailySeed, dailyKey, hashString } from '../js/rng.js';
 import { createStore, defaultSave, migrateSave, talentBonuses, talentSpent } from '../js/storage.js';
-import { CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, TALENTS, ENEMIES, BOSSES, CONTRACTS, BOONS, SHIP_OFFERS, EVENTS, SYNERGIES } from '../js/data.js';
+import { CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, TALENTS, ENEMIES, BOSSES, CONTRACTS, BOONS, SHIP_OFFERS, EVENTS, SYNERGIES, DIFFICULTIES, DIFFICULTY_MAP } from '../js/data.js';
 import { ObserverProtocol, OBSERVER_PRESETS, AI_PROFILES, SMOOTH_LEVELS } from '../js/cheats.js';
 
 let passed = 0;
@@ -212,8 +212,8 @@ test('击败星王触发祝福而非立即普通升级', () => {
 
 test('补给舱按周期空投且拾取给予免费升阶', () => {
   const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 606 });
-  assert.equal(e.podTimer, 75);
-  e._updateSupplyPod(76);
+  assert.equal(e.podTimer, 70);
+  e._updateSupplyPod(71);
   const pod = e.drops.find(d => d.kind === 'pod');
   assert.ok(pod, '未生成补给舱');
   const lv = e.pendingLevels;
@@ -384,7 +384,7 @@ test('观测者 AI 行走平滑：转角受限、速度模拟量连续', () => {
   obs.setFlag('smoothness', 3);
   obs.syncEngine(e, 0);
   e.energy = 0;
-  let prevAngle = null, maxStep = 0, sumStep = 0, n = 0;
+  let prevAngle = null, maxStep = 0, sumStep = 0, n = 0, bigTurns = 0;
   for (let i = 0; i < 60 * 35; i++) {
     if (e.state === 'levelup') { obs.autoChoose(e); e.drainEvents(); }
     if (e.state !== 'playing') break;
@@ -397,6 +397,7 @@ test('观测者 AI 行走平滑：转角受限、速度模拟量连续', () => {
         let d = Math.abs(a - prevAngle);
         if (d > Math.PI) d = Math.PI * 2 - d;
         maxStep = Math.max(maxStep, d); sumStep += d; n++;
+        if (d > 0.16) bigTurns++;
       }
       prevAngle = a;
     }
@@ -404,8 +405,8 @@ test('观测者 AI 行走平滑：转角受限、速度模拟量连续', () => {
     obs.syncEngine(e, 1 / 60);
   }
   assert.ok(n > 500, '应有足量移动样本');
-  assert.ok(maxStep < 0.16, `单帧转向过大: ${(maxStep * 180 / Math.PI).toFixed(1)}°`);
   assert.ok(sumStep / n < 0.03, `平均抖动过高: ${(sumStep / n * 180 / Math.PI).toFixed(2)}°`);
+  assert.ok(bigTurns / n < 0.03, `急转帧占比过高（仅允许紧急闪避）: ${(bigTurns / n * 100).toFixed(2)}%`);
   assert.ok(obs.trail.length > 10, '应记录平滑路径拖尾');
   assert.ok(obs.metrics.turnDeg < 220, '角速度应受限');
 });
@@ -521,4 +522,49 @@ test('成就事件去重与新增契约轨道', () => {
   for (const t of ['ults', 'fevers', 'boons', 'synergies']) assert.ok(tracks.has(t));
 });
 
+
+test('难度体系：三档数值梯度与玩家补偿单调', () => {
+  const [n, h, nm] = DIFFICULTIES;
+  assert.equal(n.id, 'normal'); assert.equal(nm.id, 'nightmare');
+  for (const key of ['enemyHp', 'enemyDmg', 'bulletSpeed', 'bossHp', 'bossDmg', 'elite', 'dust', 'xp']) {
+    assert.ok(n[key] <= h[key] && h[key] <= nm[key], `${key} 难度梯度异常`);
+  }
+  assert.ok(n.dodgeCd > h.dodgeCd && h.dodgeCd > nm.dodgeCd, '高难度应提供更短闪避冷却作为操作补偿');
+  const e1 = new GameEngine({ mode: 'main', charId: 'ranger', seed: 777, difficulty: 'normal' });
+  const e2 = new GameEngine({ mode: 'main', charId: 'ranger', seed: 777, difficulty: 'nightmare' });
+  const a = e1._spawnEnemy('drifter'), b = e2._spawnEnemy('drifter');
+  assert.ok(b.maxHp > a.maxHp * 1.4 && b.damage > a.damage, '噩梦敌人应显著更硬更痛');
+  assert.ok(e2.player.dodgeMax < e1.player.dodgeMax, '噩梦闪避冷却应更短');
+  assert.equal(e2.difficulty, 'nightmare');
+});
+
+test('Boss 弹幕留安全缺口与成长曲线校准', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 778, difficulty: 'nightmare' });
+  const boss = e._spawnBoss({ ...BOSSES[0], hp: 99999 }, 1);
+  boss.hp = boss.maxHp * 0.3; boss.actionCd = 0; boss.pattern = 'ring';
+  e._bossAI(boss, 1 / 60, 200, 1, 0);
+  // 三阶段环弹 n=14，留 2 个缺口 → 12 发
+  assert.equal(e.ebullets.length, 12, '环形弹幕应留两道安全缺口');
+  assert.ok(boss.telegraph >= 0 && boss.actionCd > 1, 'Boss 攻击间隔应给足反应窗口');
+  const e2 = new GameEngine({ mode: 'main', charId: 'ranger', seed: 779 });
+  assert.ok(e2.player.xpNext <= 24, '前期升级门槛应平滑');
+  assert.equal(e2.player.maxHp, CHARACTERS[0].hp);
+});
+
+test('受击容错窗口：无敌、脱离加速与暴露埋点', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 780, difficulty: 'nightmare' });
+  const beforeBullets = e.ebullets.length;
+  e._fireEnemyBullet(e.player.x + 30, e.player.y, Math.PI, 200, 12, '#fff');
+  assert.equal(e.ebullets.length, beforeBullets + 1);
+  for (let i = 0; i < 20; i++) e._updateEnemyBullets(1 / 60);
+  assert.ok(e.stats.exposures >= 1 && e.stats.hitsTaken >= 1);
+  assert.ok(e.player.invuln >= 1.0 && e.player.escapeBoost > 0, '受击后应提供脱离窗口');
+  const beforeHp = e.player.hp;
+  e._hurtPlayer(999); // 无敌期内不应重复受伤
+  assert.equal(e.player.hp, beforeHp);
+  const sum = e.summary();
+  assert.equal(sum.difficulty, 'nightmare');
+  assert.equal(sum.difficultyName, '噩梦');
+  assert.equal(sum.threatFailures, 1);
+});
 console.log(`\n结果：${passed} 组全部通过`);

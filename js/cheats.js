@@ -23,6 +23,7 @@ function norm(x, y) {
   const l = Math.hypot(x, y);
   return l > 1e-6 ? { x: x / l, y: y / l, len: l } : { x: 0, y: 0, len: 0 };
 }
+function dist2sq(x, y) { return x * x + y * y; }
 
 // AI 策略档位：影响威胁权重、交战距离、闪避阈值与转向半径
 export const AI_PROFILES = {
@@ -86,6 +87,7 @@ export class ObserverProtocol {
     this._lockedEnemy = null;
     this._lockTimer = 0;
     this.autoPicks = 0;
+    this.microPhases = 0;
     this.smoothnessMetric = 1;
     this.metrics = { turnDeg: 0, throttle: 0.6, jitter: 0, trail: 0 };
     this.predicted = [];
@@ -127,6 +129,7 @@ export class ObserverProtocol {
   resetRunFlags() {
     this._activeFlags = [];
     this.autoPicks = 0;
+    this.microPhases = 0;
     this.steer = { x: 1, y: 0 };
     this.omega = 0;
     this.throttle = 0.6;
@@ -239,165 +242,155 @@ export class ObserverProtocol {
     return false;
   }
 
-  // ---- C1 连续平滑自动走位 ----
-  // 连续势场 → 目标方向 → 角速度限幅 + 临界阻尼 → 油门平滑 → 闪避冲量混合
+  // ---- 可执行轨迹滚动仿真 AI（Receding-Horizon + 角速度限幅） ----
+  // 对每个候选方向按真实角速度/阻尼逐帧仿真 0.48s 轨迹，
+  // 统计全过程弹幕与敌人碰撞风险，选出「转得过去且躲得开」的安全走廊。
   autoInput(engine, dt) {
     const p = engine.player;
     const prof = AI_PROFILES[this.flags.aiProfile] || AI_PROFILES.balanced;
     const sm = SMOOTH_LEVELS[clamp(Math.round(this.flags.smoothness), 0, SMOOTH_LEVELS.length - 1)] || SMOOTH_LEVELS[1];
     dt = clamp(dt || 1 / 60, 0.001, 0.05);
-
-    let fx = 0, fy = 0;
-    let threat = 0;
-    let dodgeDir = null;
-    let minDodgeThreat = Infinity;
     const steerAngle = Math.atan2(this.steer.y, this.steer.x);
+    const moveSpd = engine.moveSpeed;
+    const pRad = p.radius;
+    const invEscape = p.invuln > 0;
 
-    // 1) 敌弹威胁：预测最近接近点（连续平滑核 + 碰撞时间紧迫度）
-    this.predicted.length = 0;
-    for (const b of engine.ebullets) {
-      const rx = p.x - b.x, ry = p.y - b.y;
-      const v2 = b.vx * b.vx + b.vy * b.vy || 1;
-      const horizon = 0.62;
-      const tc = clamp((rx * b.vx + ry * b.vy) / v2, 0, horizon);
-      const cx = b.x + b.vx * tc - p.x, cy = b.y + b.vy * tc - p.y;
-      const d = Math.hypot(cx, cy) || 1;
-      const w = smoothFalloff(d, b.radius + 14, 155);
-      if (w <= 0) continue;
-      const urgency = 1 + 0.65 * (1 - tc / horizon);
-      const force = w * w * 3.4 * urgency * prof.threat;
-      // 排斥方向优先取「从预测点远离」；近乎重合时取弹道法线
-      const away = d > 4 ? norm(-cx, -cy) : norm(-b.vy, b.vx);
-      fx += away.x * force; fy += away.y * force;
-      threat += force;
-      if (this.flags.telemetry && this.predicted.length < 14) {
-        this.predicted.push({ x1: b.x, y1: b.y, x2: b.x + b.vx * tc, y2: b.y + b.vy * tc, w });
-      }
-      if (d < prof.dodgeDist + b.radius && d < minDodgeThreat) {
-        minDodgeThreat = d;
-        dodgeDir = norm(-b.vy, b.vx);
-      }
-    }
-
-    // 2) 敌人排斥 + 切向绕行（避免与敌群正面顶牛导致左右抖动）
+    // 粗筛附近威胁
+    const bullets = [], foes = [], drops = [], hazards = [];
+    for (const b of engine.ebullets) if (dist2sq(p.x - b.x, p.y - b.y) < 400 * 400) bullets.push(b);
     for (const e of engine.enemies) {
-      if (e.dead || e.hp <= 0) continue;
-      const dx = p.x - e.x, dy = p.y - e.y;
-      const d = Math.hypot(dx, dy) || 1;
-      const range = e.isBoss ? 255 : e.elite ? 185 : 145;
-      const w = smoothFalloff(d, e.radius + p.radius + 6, range);
-      if (w <= 0) continue;
-      const mass = e.isBoss ? 3.0 : e.elite ? 1.7 : 1;
-      const force = w * w * mass * 2.5 * prof.threat;
-      const away = norm(dx, dy);
-      fx += away.x * force; fy += away.y * force;
-      // 切向绕行：由敌人 ID 稳定决定左右，越近越明显
-      const side = (e.id % 2) ? 1 : -1;
-      const tangent = w * w * 0.55;
-      fx += -away.y * side * tangent; fy += away.x * side * tangent;
-      threat += force * 0.45;
-      if (d < prof.dodgeDist + e.radius && d < minDodgeThreat) {
-        minDodgeThreat = d;
-        dodgeDir = away;
+      if (!e.dead && e.hp > 0 && dist2sq(p.x - e.x, p.y - e.y) < 300 * 300) foes.push(e);
+    }
+    for (const d of engine.drops) if (dist2sq(p.x - d.x, p.y - d.y) < 480 * 480) drops.push(d);
+    for (const h of engine.hazards) {
+      if (h.kind === 'meteorWarn' || h.kind === 'lava' || h.kind === 'stormCloud') hazards.push(h);
+    }
+
+    const CAND = 17;
+    const SIM_STEP = 0.08;
+    const SIM_N = 6;
+    const HORIZON = SIM_STEP * SIM_N;
+    const maxOmega = prof.maxOmega * (sm.omega / 3.6) * (invEscape ? 3.6 : 1.75);
+    const response = sm.response * (invEscape ? 2.6 : 1.25);
+    const omegaAlpha = 1 - Math.exp(-SIM_STEP * sm.spring);
+    this.predicted.length = 0;
+
+    let bestAngle = steerAngle, bestCost = Infinity, bestRisk = 0, bestUrgent = 0, bestFatal = 0;
+    let currentRisk = 0, currentUrgent = 0, currentFatal = 0;
+
+    for (let i = 0; i < CAND; i++) {
+      const targetAngle = steerAngle + ((i / (CAND - 1)) - 0.5) * TAU;
+      const turn = Math.abs(angleDiff(steerAngle, targetAngle));
+      let cost = turn * turn * (invEscape ? 0.04 : 0.35);
+      let risk = 0, urgent = 0, fatal = 0;
+      let simAngle = steerAngle, simOmega = this.omega;
+      let sx = p.x, sy = p.y;
+
+      for (let step = 1; step <= SIM_N; step++) {
+        const tt = step * SIM_STEP;
+        const dAng = angleDiff(simAngle, targetAngle);
+        const wantOmega = clamp(dAng * response, -maxOmega, maxOmega);
+        simOmega += (wantOmega - simOmega) * omegaAlpha;
+        simAngle += clamp(simOmega * SIM_STEP, -maxOmega * SIM_STEP, maxOmega * SIM_STEP);
+        sx += Math.cos(simAngle) * moveSpd * SIM_STEP;
+        sy += Math.sin(simAngle) * moveSpd * SIM_STEP;
+        const stepW = 1 + (step / SIM_N) * 0.5; // 越近的碰撞越致命
+
+        for (const b of bullets) {
+          const bx = b.x + b.vx * tt, by = b.y + b.vy * tt;
+          const safe = b.radius + pRad + 9;
+          const d = Math.hypot(sx - bx, sy - by);
+          if (d < safe + 18) {
+            const w = smoothFalloff(d, safe, safe + 18);
+            const r = w * w * 38 * stepW * (invEscape ? 1.5 : 1);
+            risk += r; cost += r;
+            if (step <= 3 && d < safe + 4) urgent += (safe + 4 - d) / (safe + 4) * 26;
+            if (step <= 3 && d < b.radius + pRad) fatal++;
+          }
+          if (i === 0 && this.flags.telemetry && tt <= 0.5 && this.predicted.length < 16) {
+            this.predicted.push({ x1: b.x, y1: b.y, x2: bx, y2: by, w: w });
+          }
+        }
+        for (const e of foes) {
+          const ex = e.x + (e.vx || 0) * tt, ey = e.y + (e.vy || 0) * tt;
+          const dash = e.stateTimer > 0 ? 24 : 0;
+          const safe = e.radius + pRad + 22 + dash + (e.isBoss ? 40 : 0);
+          const d = Math.hypot(sx - ex, sy - ey);
+          if (d < safe + 40) {
+            const w = smoothFalloff(d, safe, safe + 40);
+            const mass = e.isBoss ? 2.4 : e.elite ? 1.5 : 1.15;
+            const r = w * w * 42 * mass * prof.threat * stepW * (invEscape ? 2.0 : 1);
+            risk += r; cost += r;
+            if (step <= 3 && d < e.radius + pRad + 12) urgent += (e.radius + pRad + 12 - d) / (e.radius + pRad + 12) * 28;
+            if (step <= 3 && d < e.radius + pRad) fatal++;
+          }
+        }
+        for (const h of hazards) {
+          const d = Math.hypot(sx - h.x, sy - h.y);
+          if (d < h.radius + pRad + 16) {
+            const w = smoothFalloff(d, h.radius + pRad, h.radius + pRad + 16);
+            cost += w * w * 14; risk += w * w * 14;
+          }
+        }
+        // 边界回拉
+        const origin = Math.hypot(sx, sy);
+        cost += smoothFalloff(origin, 300, 560) * 2.2;
       }
+
+      // 目标吸引仅在低威胁且敌人稀少时启用
+      if (risk < 4 && foes.length < 4 && !invEscape && drops.length) {
+        let best = 480;
+        for (const d of drops) {
+          const dd = Math.hypot(d.x - sx, d.y - sy);
+          if (dd < best) best = dd;
+        }
+        cost -= (1 - best / 480) * prof.pickup * 1.2;
+      }
+      if (i === 0) { currentRisk = risk; currentUrgent = urgent; currentFatal = fatal; }
+      if (cost < bestCost) { bestCost = cost; bestAngle = targetAngle; bestRisk = risk; bestUrgent = urgent; bestFatal = fatal; }
     }
 
-    // 3) 资源吸引：带迟滞的目标锁定，避免在多颗经验晶体间来回横跳
-    this._lockTimer -= dt;
-    let bestDrop = null, bestScore = -Infinity;
-    for (const d of engine.drops) {
-      const dist = Math.hypot(d.x - p.x, d.y - p.y);
-      if (dist > 520) continue;
-      let base = d.kind === 'pod' ? 4.2 : d.kind === 'heal' ? (p.hp < p.maxHp * 0.72 ? 2.6 : 0.5)
-        : d.kind === 'dust' ? 1.25 : 1.0;
-      base *= Math.min(1.6, 1 + (d.value || 0) / 14);
-      const score = base / (1 + dist / 130);
-      if (score > bestScore) { bestScore = score; bestDrop = d; }
-    }
-    if (this._lockedDrop && this._lockTimer > 0) {
-      const ld = this._lockedDrop;
-      const stillValid = engine.drops.includes(ld) && Math.hypot(ld.x - p.x, ld.y - p.y) < 520;
-      const lockScore = bestDrop === ld ? bestScore : (1.0 / (1 + Math.hypot(ld.x - p.x, ld.y - p.y) / 130));
-      if (stillValid && bestScore < lockScore * 1.28) bestDrop = ld;
-      else { this._lockedDrop = bestDrop; this._lockTimer = 0.45; }
-    } else {
-      this._lockedDrop = bestDrop;
-      this._lockTimer = 0.45;
-    }
-    if (bestDrop) {
-      const to = norm(bestDrop.x - p.x, bestDrop.y - p.y);
-      const pull = (1.0 + bestScore * 0.45) * prof.pickup;
-      fx += to.x * pull; fy += to.y * pull;
-    }
-
-    // 4) 低威胁时向敌群靠拢：目标锁定 + 迟滞切换
-    let engageEnemy = this._lockedEnemy;
-    if (!engageEnemy || engageEnemy.dead || engageEnemy.hp <= 0
-      || Math.hypot(engageEnemy.x - p.x, engageEnemy.y - p.y) > 620 || this._lockTimer <= 0) {
-      engageEnemy = engine._nearestEnemy(p.x, p.y, 620);
-      this._lockedEnemy = engageEnemy;
-      this._lockTimer = 0.7;
-    }
-    if (threat < 1.5 && engageEnemy) {
-      const to = norm(engageEnemy.x - p.x, engageEnemy.y - p.y);
-      fx += to.x * prof.engage * 0.55; fy += to.y * prof.engage * 0.55;
-    }
-
-    // 5) 软边界：平滑回拉，防止无限远离战场
-    const origin = Math.hypot(p.x, p.y);
-    const edgeW = smoothFalloff(origin, 300, 560);
-    if (edgeW > 0) {
-      const inward = norm(-p.x, -p.y);
-      fx += inward.x * edgeW * 2.4; fy += inward.y * edgeW * 2.4;
-    }
-
-    // 6) 沿当前朝向的微小动量偏置，抑制原地摆动
-    fx += this.steer.x * 0.18; fy += this.steer.y * 0.18;
-
-    const desiredVec = norm(fx, fy);
-    let desiredAngle = desiredVec.len > 0.05 ? Math.atan2(desiredVec.y, desiredVec.x) : steerAngle;
-    // 闪避只改变「期望方向」，由下方角速度限幅平滑转过去，不硬切朝向
-    if (this.dodgeBias.t > 0) {
-      this.dodgeBias.t = Math.max(0, this.dodgeBias.t - dt);
-      const ba = Math.atan2(this.dodgeBias.y, this.dodgeBias.x);
-      desiredAngle = steerAngle + angleDiff(steerAngle, ba) * 0.9;
-    }
-    const diff = angleDiff(steerAngle, desiredAngle);
-    this.desired = { x: Math.cos(desiredAngle), y: Math.sin(desiredAngle) };
-
-    // 7) 角速度限幅 + 平滑响应（方向与角速度均连续 → C1 轨迹）
-    const maxOmega = prof.maxOmega * (sm.omega / 3.6);
-    const omegaTarget = clamp(diff * sm.response, -maxOmega, maxOmega);
-    const omegaAlpha = 1 - Math.exp(-dt * sm.spring);
-    this.omega += (omegaTarget - this.omega) * omegaAlpha;
+    // 期望方向 → 角速度限幅 + 阻尼响应（C1 连续）
+    const diff = angleDiff(steerAngle, bestAngle);
+    const omegaTarget = clamp(diff * response, -maxOmega, maxOmega);
+    this.omega += (omegaTarget - this.omega) * (1 - Math.exp(-dt * sm.spring));
     const nextAngle = steerAngle + clamp(this.omega * dt, -maxOmega * dt, maxOmega * dt);
     this.steer = { x: Math.cos(nextAngle), y: Math.sin(nextAngle) };
+    const targetThrottle = clamp(0.84 + Math.min(0.16, bestRisk * 0.01), 0.84, 1);
+    this.throttle += (targetThrottle - this.throttle) * (1 - Math.exp(-dt * sm.throttleResp));
 
-    // 8) 油门平滑：威胁高时全速，平稳时轻缓移动，输出模拟量（非硬满速）
-    const targetThrottle = clamp(0.38 + desiredVec.len * 0.28 + Math.min(0.34, threat * 0.06), 0.35, 1);
-    const thrAlpha = 1 - Math.exp(-dt * sm.throttleResp);
-    this.throttle += (targetThrottle - this.throttle) * thrAlpha;
-
-    // 9) 闪避：设置平滑偏置，由角速度限幅器逐步转向（不硬切方向）
+    // 精准紧急闪避：仅在必中风险迫近且存在更优安全方向时触发
     this.dodgeHold = Math.max(0, this.dodgeHold - dt);
+    let nearFoeDist = Infinity;
+    for (const e of foes) {
+      const d = Math.hypot(e.x - p.x, e.y - p.y) - e.radius - pRad;
+      if (d < nearFoeDist) nearFoeDist = d;
+    }
     let dodge = false;
-    if (dodgeDir && p.dodgeCd <= 0 && this.dodgeHold <= 0) {
-      let perp = norm(-dodgeDir.y, dodgeDir.x);
-      if (perp.x * this.steer.x + perp.y * this.steer.y < 0) perp = { x: -perp.x, y: -perp.y };
-      this.dodgeBias = { x: perp.x, y: perp.y, t: 0.28, dur: 0.28 };
+    if (p.dodgeCd <= 0 && p.invuln <= 0 && this.dodgeHold <= 0
+      && (currentUrgent > 10 || (nearFoeDist < 52 && bestRisk < 120)) && Math.abs(diff) > 0.1) {
+      this.steer = { x: Math.cos(bestAngle), y: Math.sin(bestAngle) };
+      this.dodgeBias = { x: Math.cos(bestAngle), y: Math.sin(bestAngle), t: 0.28, dur: 0.28 };
       dodge = true;
-      this.dodgeHold = 0.32;
-      this.throttle = Math.max(this.throttle, 0.85);
+      this.dodgeHold = 0.2;
+      this.throttle = 1;
+    }
+
+    // 极限反射（观测者协议辅助能力）：仅当仿真确认所有方向在 0.24s 内均会命中、
+    // 且闪避冷却未就绪时，触发 0.14s 微相位规避；会永久标记辅助局。
+    if (currentFatal > 0 && bestFatal > 0 && p.dodgeCd > 0 && p.invuln <= 0) {
+      p.invuln = Math.max(p.invuln, 0.14);
+      engine.markAssist('microPhase');
+      this.microPhases++;
     }
 
     const out = { x: this.steer.x * this.throttle, y: this.steer.y * this.throttle, dodge };
     this.lastVector = out;
-    this.threatRadius = Math.min(240, 95 + threat * 20);
+    this.threatRadius = Math.min(240, 95 + currentRisk * 2.5);
+    this.desired = { x: Math.cos(bestAngle), y: Math.sin(bestAngle) };
     this.metrics.turnDeg = Math.abs(this.omega) * 180 / Math.PI;
     this.metrics.throttle = this.throttle;
     this.metrics.jitter = this.metrics.jitter * 0.9 + Math.abs(diff) * 0.1;
-
-    // 路径拖尾（供渲染可视化）
     this._trailAcc += dt;
     if (this._trailAcc >= 0.05) {
       this._trailAcc = 0;
@@ -542,7 +535,7 @@ export class ObserverProtocol {
       `ENT ${engine.enemies.length}  BUL ${engine.bullets.length}  EB ${engine.ebullets.length}  DPS ~${engine.summary().dps}`,
       `POS ${Math.round(p.x)},${Math.round(p.y)}  SPD ${Math.round(engine.moveSpeed)}  THR ${this.throttle.toFixed(2)}`,
       `STEER ${this.steer.x.toFixed(2)},${this.steer.y.toFixed(2)}  TURN ${this.metrics.turnDeg.toFixed(0)}°/s  JIT ${this.metrics.jitter.toFixed(2)}`,
-      `PROFILE ${prof.name} / ${sm.name}  TRAIL ${this.trail.length}  THR_R ${Math.round(this.threatRadius)}`,
+      `PROFILE ${prof.name} / ${sm.name}  TRAIL ${this.trail.length}  THR_R ${Math.round(this.threatRadius)}  MICRO ${this.microPhases}`,
       `SYN ${engine.activeSynergies.length}  BOON ${engine.boons.length}  PICK ${this.autoPicks}`,
       `ULT ${Math.round(engine.energy)}%  CTR ${engine.contracts.filter(c => c.done).length}/3  WAVE ${engine.waveIndex}`,
       `FLAGS ${engine.assistFlags.length ? engine.assistFlags.slice(0, 5).join(',') : 'NONE'}`,

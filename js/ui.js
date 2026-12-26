@@ -2,7 +2,7 @@
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
   ENEMIES, BOSSES, TALENTS, ACHIEVEMENTS, RARITY, MODE_NAMES, BOON_MAP, SYNERGY_MAP,
-  SYNERGIES, BOONS, ULTIMATES, COMBO_RANKS, LORE, CONTRACTS,
+  SYNERGIES, BOONS, ULTIMATES, COMBO_RANKS, LORE, CONTRACTS, DIFFICULTY_MAP,
 } from './data.js';
 import { talentCost } from './storage.js';
 
@@ -146,7 +146,7 @@ export class UI {
       const date = e.date ? ` · ${e.date}` : '';
       return `<div class="lb-row">
         <div class="lb-rank">${i === 0 ? '♛' : i + 1}</div>
-        <div class="lb-main"><b>${esc(e.charName || c?.name || '拾荒者')}</b><small>Lv.${e.level || 1} · ${fmtTime(e.time)} · 击杀 ${e.kills || 0}${date}</small></div>
+        <div class="lb-main"><b>${esc(e.charName || c?.name || '拾荒者')}</b>${e.difficulty ? `<span class="tag ${e.difficulty === 'nightmare' ? 'legend' : ''}">${esc(DIFFICULTY_MAP[e.difficulty]?.name || e.difficulty)}</span>` : ''}<small>Lv.${e.level || 1} · ${fmtTime(e.time)} · 击杀 ${e.kills || 0}${date}</small></div>
         <div class="lb-score">${e.score}</div>
       </div>`;
     }).join('') : '<div class="info-card"><div class="card-main"><div class="card-desc">暂无记录，去打一局吧！</div></div></div>';
@@ -321,6 +321,10 @@ export class UI {
       $('hud-synergy').innerHTML = engine.activeSynergies.map(s =>
         `<span class="syn-chip" title="${esc(s.desc)}">${s.icon} ${esc(s.name)}</span>`).join('');
     }
+    const diffEl = $('hud-diff');
+    const d = DIFFICULTY_MAP[engine.difficulty];
+    diffEl.textContent = d ? `${d.icon} ${d.name}` : '';
+    diffEl.className = 'hud-diff' + (engine.difficulty === 'nightmare' ? ' nightmare' : engine.difficulty === 'hard' ? ' hard' : ' hidden');
     $('hud-assisted').classList.toggle('hidden', !engine.assisted);
     $('btn-observer').classList.toggle('hidden', !engine.observer?.unlocked);
     const tp = $('telemetry-panel');
@@ -380,6 +384,8 @@ export class UI {
     if (sum.synergies?.length) notes.push(`❅ 连携 ×${sum.synergies.length}`);
     if (sum.boons?.length) notes.push(`♛ 祝福 ×${sum.boons.length}`);
     if (sum.noHit3) notes.push('⛨ 前三分钟无伤');
+    if (sum.difficultyName && sum.difficultyName !== '标准') notes.push(`${DIFFICULTY_MAP[sum.difficulty]?.icon || ''} ${sum.difficultyName}难度`);
+    if (sum.exposures >= 10) notes.push(`◈ 躲避率 ${Math.round((sum.dodgeRate || 0) * 100)}%`);
     $('result-records').textContent = notes.join('　');
     $('result-assisted').classList.toggle('hidden', !sum.assisted);
     this.showOverlay('overlay-result', true);

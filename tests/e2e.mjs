@@ -419,6 +419,21 @@ try {
     return true;
   });
 
+  await check('难度选择与 HUD / 结算展示', async () => {
+    await evalJS(`Starfall.go('char'); document.querySelector('#diff-pills button[data-diff="nightmare"]').click()`);
+    assert.equal(await evalJS(`Starfall.store.get().settings.difficulty`), 'nightmare');
+    assert.ok((await evalJS(`document.getElementById('diff-desc').textContent`)).includes('最高难度'));
+    await evalJS(`document.getElementById('btn-start-run').click()`);
+    await sleep(100);
+    const r = await evalJS(`({ diff: Starfall.engine.difficulty, name: Starfall.engine.diff.name, badge: document.getElementById('hud-diff').textContent, hidden: document.getElementById('hud-diff').classList.contains('hidden') })`);
+    assert.equal(r.diff, 'nightmare');
+    assert.equal(r.name, '噩梦');
+    assert.equal(r.hidden, false);
+    assert.ok(r.badge.includes('噩梦'));
+    await evalJS(`Starfall.store.update(s => s.settings.difficulty = 'normal'); Starfall.go('title')`);
+    return true;
+  });
+
   await check('控制台与运行时错误为 0', async () => {
     assert.deepEqual(consoleErrors, []);
     return true;

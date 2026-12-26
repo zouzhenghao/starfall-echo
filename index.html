@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#070b18">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="description" content="星陨回响 Starfall Echo —— 手机优先的肉鸽弹幕生存游戏，4 名拾荒者、12 种武器共鸣、16 种遗物、6 大星域、每日挑战与无尽模式，纯静态打开即玩。">
+  <meta name="description" content="星陨回响 Starfall Echo —— 手机优先的肉鸽弹幕生存游戏，4 名角色、14 组武器进化、11 组连携、19 种遗物、3 档难度、每日挑战与无尽模式，纯静态打开即玩。">
   <title>星陨回响 · Starfall Echo</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="site.webmanifest">
@@ -63,6 +63,14 @@
     <header class="topbar"><button class="icon-btn" data-back="title">‹</button><h2>选择拾荒者</h2><div class="topbar-spacer"></div></header>
     <div class="scroll-body">
       <p class="hint-line">不同拾荒者拥有专属初始武器、属性倾向与被动特性</p>
+      <div class="diff-select">
+        <div class="diff-head"><span>难度选择</span><div id="diff-pills" class="diff-pills">
+          <button data-diff="normal" class="active">◈ 标准</button>
+          <button data-diff="hard">⚡ 困难</button>
+          <button data-diff="nightmare">♛ 噩梦</button>
+        </div></div>
+        <p id="diff-desc" class="diff-desc">平衡的成长与压力，适合首次远征</p>
+      </div>
       <div id="char-list" class="char-list"></div>
       <div class="char-start-bar">
         <div id="char-mode-label" class="char-mode-label">远征模式</div>
@@ -85,7 +93,7 @@
             </div>
             <div class="hud-xp-bar"><div id="hud-xp-fill" class="hud-xp-fill"></div></div>
             <div class="hud-energy-bar"><div id="hud-energy-fill" class="hud-energy-fill"></div><span id="hud-energy-text">星能 0%</span></div>
-            <div class="hud-badges">
+            <div class="hud-badges"><span id="hud-diff" class="hud-diff hidden"></span>
               <span id="hud-level" class="hud-badge">Lv.1</span>
               <span id="hud-kills" class="hud-badge">☠ 0</span>
               <span id="hud-dust" class="hud-badge">✦ 0</span>

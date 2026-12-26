@@ -1,5 +1,5 @@
 // 《星陨回响》入口：屏幕路由、主循环、事件接线与全局存档
-import { CHARACTERS, WEAPONS, RELICS, ENEMIES, BOSSES, ACHIEVEMENTS, TALENTS, WEAPON_MAP, RELIC_MAP, ENEMIES as ENEMY_LIST, BOSSES as BOSS_LIST, VERSION } from './data.js';
+import { CHARACTERS, WEAPONS, RELICS, ENEMIES, BOSSES, ACHIEVEMENTS, TALENTS, WEAPON_MAP, RELIC_MAP, DIFFICULTIES, DIFFICULTY_MAP, VERSION } from './data.js';
 import { GameEngine } from './engine.js';
 import { Renderer } from './render.js';
 import { InputManager } from './input.js';
@@ -32,6 +32,7 @@ const input = new InputManager({
 });
 
 let currentMode = 'main';
+let currentDifficulty = store.get().settings.difficulty || 'normal';
 let selectedChar = 'ranger';
 let engine = null;
 let speed = store.get().settings.speed || 1;
@@ -44,7 +45,15 @@ let lastHudUpdate = 0;
 // ---------- 屏幕导航 ----------
 function refreshChars() {
   ui.renderChars(selectedChar, currentMode, id => { selectedChar = id; refreshChars(); });
+  const def = DIFFICULTY_MAP[currentDifficulty] || DIFFICULTIES[0];
+  document.querySelectorAll('#diff-pills button').forEach(b => b.classList.toggle('active', b.dataset.diff === def.id));
+  $('#diff-desc').textContent = def.desc;
 }
+document.querySelectorAll('#diff-pills button').forEach(b => b.addEventListener('click', () => {
+  currentDifficulty = b.dataset.diff;
+  onSettingChange('difficulty', currentDifficulty);
+  refreshChars();
+}));
 
 function go(name) {
   observerPanelOpen = false;
@@ -203,6 +212,7 @@ function onSettingChange(key, value) {
   sound.setSettings(settings);
   renderer.setSettings(settings);
   if (key === 'speed') speed = value;
+  if (key === 'difficulty') currentDifficulty = value;
   ui.renderSettings(store.get(), onSettingChange);
 }
 
@@ -269,7 +279,7 @@ $('#btn-tutorial-ok').addEventListener('click', () => {
 
 function startRun(mode = currentMode, charId = selectedChar) {
   sound.unlock();
-  engine = new GameEngine({ mode, charId, save: store.get() });
+  engine = new GameEngine({ mode, charId, save: store.get(), difficulty: currentDifficulty });
   observer.resetRunFlags();
   observer.syncEngine(engine, 0);
   ui.clearTransient();
@@ -286,7 +296,7 @@ function startRun(mode = currentMode, charId = selectedChar) {
   sound.startBgm();
   // 记录初始图鉴（辅助局不入账）
   if (!engine.assisted) store.discover('weapon', engine.char.startWeapon);
-  ui.toast(`${engine.char.name} · ${mode === 'daily' ? '今日种子 ' + engine.dailyKey : '启程'}`, 1800);
+  ui.toast(`${engine.char.name} · ${engine.diff.name}${mode === 'daily' ? ' · 今日种子 ' + engine.dailyKey : ''}`, 1800);
 }
 
 function togglePause(force) {
@@ -491,6 +501,7 @@ function finishRun() {
     score: sum.score, time: sum.time, level: sum.level, kills: sum.kills,
     charId: sum.charId, charName: char?.name || '拾荒者',
     date: new Date().toISOString().slice(0, 10),
+    difficulty: sum.difficulty,
   };
   store.addRecord(sum.mode, entry);
   const rank = store.get().leaderboard[sum.mode].indexOf(entry);

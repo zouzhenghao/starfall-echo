@@ -14,28 +14,28 @@ export const CHARACTERS = [
   {
     id: 'ranger', name: '游侠 · 岚', title: '星环拾荒者', icon: '➶',
     desc: '均衡而迅捷，闪避冷却最短，擅长在弹幕缝隙里穿梭。',
-    hp: 110, speed: 218, damage: 1, area: 1, xp: 1, luck: 1.05, dodgeCd: 3.2,
+    hp: 110, speed: 228, damage: 1, area: 1, xp: 1, luck: 1.05, dodgeCd: 3.2,
     startWeapon: 'pulse', passive: '闪避后 1.5 秒内暴击率 +35%',
     bars: { 生命: 3, 机动: 5, 火力: 4 },
   },
   {
     id: 'engineer', name: '工程师 · 砾', title: '废舰机械师', icon: '⚙',
     desc: '生命厚实、遗物拾取范围更大，开局自带哨戒炮替你火力压制。',
-    hp: 145, speed: 188, damage: 0.95, area: 1.05, xp: 1, luck: 1.15, dodgeCd: 4.2,
+    hp: 145, speed: 198, damage: 0.95, area: 1.05, xp: 1, luck: 1.15, dodgeCd: 4.2,
     startWeapon: 'turret', passive: '宝箱与遗物出现率 +18%，拾取范围 +40%',
     bars: { 生命: 5, 机动: 2, 火力: 4 },
   },
   {
     id: 'arcanist', name: '秘术师 · 汐', title: '回响观测员', icon: '✧',
     desc: '脆弱却璀璨，经验获取更快、技能范围更大，升级节奏领先全场。',
-    hp: 85, speed: 206, damage: 1.12, area: 1.22, xp: 1.28, luck: 1.1, dodgeCd: 3.8,
+    hp: 85, speed: 216, damage: 1.12, area: 1.22, xp: 1.28, luck: 1.1, dodgeCd: 3.8,
     startWeapon: 'orbit', passive: '经验 +28%，攻击范围 +22%',
     bars: { 生命: 2, 机动: 4, 火力: 5 },
   },
   {
     id: 'vanguard', name: '重装 · 岳', title: '旧舰守卫', icon: '⛨',
     desc: '自带再生护盾与近身震荡场，越是被包围越能稳住阵线。',
-    hp: 175, speed: 176, damage: 1.04, area: 1.15, xp: 0.95, luck: 1, dodgeCd: 4.6,
+    hp: 175, speed: 186, damage: 1.04, area: 1.15, xp: 0.95, luck: 1, dodgeCd: 4.6,
     startWeapon: 'shock', passive: '每 8 秒回复 1 点护盾，护盾上限 3',
     bars: { 生命: 5, 机动: 2, 火力: 3 },
   },
@@ -158,10 +158,10 @@ export const ENEMIES = [
   { id: 'warden', name: '棱镜守卫', icon: '◆', hp: 145, speed: 44, damage: 18, radius: 19, xp: 20, behavior: 'reflect', color: '#c78cff', minTime: 300 },
 ];
 export const BOSSES = [
-  { id: 'warden', name: '坠星守望者', icon: '◈', time: 180, hp: 1400, speed: 58, damage: 18, radius: 32, xp: 120, color: '#ff6b8a', pattern: 'ring', score: 600 },
-  { id: 'weaver', name: '回响织网者', icon: '✳', time: 420, hp: 4600, speed: 66, damage: 22, radius: 36, xp: 260, color: '#a78bfa', pattern: 'spiral', score: 1600 },
-  { id: 'devourer', name: '深渊吞噬者', icon: '◉', time: 720, hp: 13000, speed: 52, damage: 28, radius: 42, xp: 520, color: '#ffcb6b', pattern: 'cross', score: 4000 },
-  { id: 'sovereign', name: '星环终焉王', icon: '♛', time: 840, hp: 26000, speed: 72, damage: 34, radius: 48, xp: 1200, color: '#5ee7ff', pattern: 'all', score: 10000 },
+  { id: 'warden', name: '坠星守望者', icon: '◈', time: 180, hp: 1150, speed: 58, damage: 16, radius: 32, xp: 120, color: '#ff6b8a', pattern: 'ring', score: 600 },
+  { id: 'weaver', name: '回响织网者', icon: '✳', time: 420, hp: 4000, speed: 66, damage: 20, radius: 36, xp: 260, color: '#a78bfa', pattern: 'spiral', score: 1600 },
+  { id: 'devourer', name: '深渊吞噬者', icon: '◉', time: 720, hp: 11500, speed: 52, damage: 25, radius: 42, xp: 520, color: '#ffcb6b', pattern: 'cross', score: 4000 },
+  { id: 'sovereign', name: '星环终焉王', icon: '♛', time: 840, hp: 23000, speed: 72, damage: 30, radius: 48, xp: 1200, color: '#5ee7ff', pattern: 'all', score: 10000 },
 ];
 export const BOSS_MAP = Object.fromEntries(BOSSES.map(b => [b.id, b]));
 
@@ -318,7 +318,7 @@ export const CONTRACTS = [
   { id: 'boon1', name: '星环授勋', icon: '♛', desc: '获得 1 道星环祝福', track: 'boons', goal: 1, reward: { dust: 90, reroll: 1 } },
   { id: 'synergy2', name: '双协奏鸣', icon: '❅', desc: '同时激活 2 组武器连携', track: 'synergies', goal: 2, reward: { dust: 110, heal: 25 } },
 ];
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 
 // 星环商船：每 150 秒空投信标，拾取后以本局星尘交易
 export const SHIP_OFFERS = [
@@ -339,3 +339,17 @@ export const LORE = [
   { biome: '终焉星环', title: '档案 05 · 终焉回响', text: '所有坠落终将回到同一点。星环终焉王在那里等待，而你已经把一路的碎片谱成了回响。' },
 ];
 export const LORE_MAP = Object.fromEntries(LORE.map(l => [l.biome, l]));
+
+// 难度体系：最高难度「噩梦」强调可躲避的密集弹幕，并用经验/星尘/闪避冷却补偿玩家
+export const DIFFICULTIES = [
+  { id: 'normal', name: '标准', icon: '◈', desc: '平衡的成长与压力，适合首次远征',
+    enemyHp: 1, enemyDmg: 1, enemySpeed: 1, bulletSpeed: 1, bulletDmg: 1, spawn: 1,
+    bossHp: 1, bossDmg: 1, bossRate: 1, xp: 1, dust: 1, elite: 1, dodgeCd: 1, score: 1 },
+  { id: 'hard', name: '困难', icon: '⚡', desc: '更密集的弹幕与更硬的星王 · 星尘 +30%',
+    enemyHp: 1.26, enemyDmg: 1.14, enemySpeed: 1.05, bulletSpeed: 1.1, bulletDmg: 1.12, spawn: 1.16,
+    bossHp: 1.34, bossDmg: 1.16, bossRate: 1.14, xp: 1.1, dust: 1.3, elite: 1.28, dodgeCd: 0.95, score: 1.35 },
+  { id: 'nightmare', name: '噩梦', icon: '♛', desc: '最高难度 · 弹幕更密但留有缝隙 · 星尘 +65%',
+    enemyHp: 1.58, enemyDmg: 1.3, enemySpeed: 1.04, bulletSpeed: 1.18, bulletDmg: 1.22, spawn: 1.12,
+    bossHp: 1.72, bossDmg: 1.28, bossRate: 1.26, xp: 1.22, dust: 1.65, elite: 1.3, dodgeCd: 0.65, score: 1.8 },
+];
+export const DIFFICULTY_MAP = Object.fromEntries(DIFFICULTIES.map(d => [d.id, d]));

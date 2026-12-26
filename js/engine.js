@@ -3,7 +3,7 @@
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
   ENEMIES, BOSSES, BIOMES, EVENTS, SYNERGIES, SYNERGY_MAP, BOONS, AFFIXES,
-  ULTIMATES, COMBO_RANKS, CONTRACTS, LORE_MAP, SHIP_OFFERS,
+  ULTIMATES, COMBO_RANKS, CONTRACTS, LORE_MAP, SHIP_OFFERS, DIFFICULTIES, DIFFICULTY_MAP,
 } from './data.js';
 import { RNG, dailySeed, dailyKey } from './rng.js';
 import { talentBonuses } from './storage.js';
@@ -42,8 +42,10 @@ class SpatialGrid {
 }
 
 export class GameEngine {
-  constructor({ mode = 'main', charId = 'ranger', seed = null, save = null } = {}) {
+  constructor({ mode = 'main', charId = 'ranger', seed = null, save = null, difficulty = null } = {}) {
     this.mode = mode;
+    this.difficulty = difficulty || save?.settings?.difficulty || 'normal';
+    this.diff = DIFFICULTY_MAP[this.difficulty] || DIFFICULTIES[0];
     this.char = CHARACTERS.find(c => c.id === charId) || CHARACTERS[0];
     this.seed = mode === 'daily' ? dailySeed() : (seed ?? ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0));
     this.rng = new RNG(this.seed);
@@ -75,9 +77,10 @@ export class GameEngine {
       shield: bonus.shield + (this.char.id === 'vanguard' ? 1 : 0),
       maxShield: bonus.shield + (this.char.id === 'vanguard' ? 3 : 0),
       invuln: 0,
+      escapeBoost: 0,
       shieldTick: 0,
       regenAcc: 0,
-      dodgeCd: 0, dodgeMax: this.char.dodgeCd, dodgeTime: 0,
+      dodgeCd: 0, dodgeMax: this.char.dodgeCd * this.diff.dodgeCd, dodgeTime: 0,
       critBonus: 0,
       level: 1, xp: 0, xpNext: 12,
       facingX: 1, facingY: 0,
@@ -91,8 +94,8 @@ export class GameEngine {
     this.knownSynergies = [];
     this.pendingBoon = false;
     this.boonChoices = [];
-    this.podTimer = 75;
-    this.shipTimer = 150;
+    this.podTimer = 70;
+    this.shipTimer = 140;
     this.solarFlareTimer = 10;
     this.shopChoices = [];
     this.shopBought = 0;
@@ -124,6 +127,8 @@ export class GameEngine {
       dodges: 0, maxCombo: 0, combo: 0, comboTimer: 0,
       bossesKilled: 0, evolutions: 0, level: 1, time: 0,
       noHit3: true, hitAt: Infinity, ults: 0, fevers: 0,
+      exposures: 0, hitsTaken: 0, bulletExposures: 0, bulletHits: 0, contactExposures: 0, contactHits: 0,
+      threatWindows: 0, threatFailures: 0,
     };
 
     this.enemies = [];
@@ -148,6 +153,13 @@ export class GameEngine {
     this.vortexes = [];
   }
 
+  _markThreat() {
+    this._threatThisStep = true;
+    const p = this.player;
+    if (p.invuln > 0 || p.threatWindowActive) return;
+    p.threatWindowActive = true;
+    this.stats.threatWindows++;
+  }
   emit(type, data = {}) { this.events.push({ ...data, type }); }
   drainEvents() { const e = this.events; this.events = []; return e; }
   markAssist(flag) {
@@ -239,6 +251,8 @@ export class GameEngine {
     this._updateSupplyPod(dt);
     this._updateEffects(dt);
     this._checkAchievementsLive();
+    if (!this._threatThisStep) this.player.threatWindowActive = false;
+    this._threatThisStep = false;
 
     if (this.player.hp <= 0) {
       this.player.hp = 0;
@@ -342,6 +356,7 @@ export class GameEngine {
   _updateTimers(dt) {
     const p = this.player;
     if (p.invuln > 0) p.invuln -= dt;
+    if (p.escapeBoost > 0) p.escapeBoost -= dt;
     if (p.critBonus > 0) p.critBonus -= dt;
     if (p.dodgeCd > 0) p.dodgeCd -= dt;
     if (p.dodgeTime > 0) p.dodgeTime -= dt;
@@ -518,8 +533,8 @@ export class GameEngine {
       // 静止时沿朝向闪避，避免移动端轻点闪避被吞掉
       if (len <= 0.08) { ix = p.facingX; iy = p.facingY; }
       p.dodgeCd = p.dodgeMax;
-      p.dodgeTime = 0.24;
-      p.invuln = Math.max(p.invuln, 0.36);
+      p.dodgeTime = 0.30;
+      p.invuln = Math.max(p.invuln, 0.55);
       p.critBonus = 1.5;
       this.stats.dodges++;
       this.emit('dodge', { x: p.x, y: p.y });
@@ -528,6 +543,7 @@ export class GameEngine {
       }
     }
     let spd = this.moveSpeed;
+    if (p.escapeBoost > 0) spd *= 1.3;
     if (p.dodgeTime > 0) spd *= 2.7;
     // 引力奇点轻微减速玩家不影响操作
     p.vx = ix * spd; p.vy = iy * spd;
@@ -567,7 +583,7 @@ export class GameEngine {
     const t = this.time;
     const bi = this.biome;
     const over = Math.max(0, t - MAIN_DURATION);
-    let rate = 1.3 + t / 20 + over / 12;
+    let rate = (1.1 + t / 24 + over / 14) * this.diff.spawn;
     if (this.activeEvent && this.activeEvent.id === 'swarm') rate *= 2;
     if (this.enemies.length > 220) rate *= 0.35;
     if (this.mode === 'main' && this.bossSchedule[this.bossSchedule.length - 1]?.defeated) rate *= 0.25;
@@ -614,14 +630,14 @@ export class GameEngine {
     const typeId = forcedType || (pool.length ? this.rng.pick(pool) : 'drifter');
     const def = ENEMIES.find(e => e.id === typeId) || ENEMIES[0];
     const pos = this._spawnPos(forcedType ? 120 : 290);
-    const elite = !forcedType && this.time > 90 && this.rng.chance(0.055);
-    const hp = Math.round(def.hp * this.hpScale * (elite ? 4.2 : 1));
+    const elite = !forcedType && this.time > 90 && this.rng.chance(0.045 * this.diff.elite);
+    const hp = Math.round(def.hp * this.hpScale * (elite ? 4.2 : 1) * this.diff.enemyHp);
     const e = {
       id: this.nextId++, type: def.id, def,
       x: pos.x, y: pos.y, vx: 0, vy: 0,
       hp, maxHp: hp,
-      speed: def.speed * (elite ? 0.88 : 1),
-      damage: Math.round(def.damage * (1 + this.time / 260) * (elite ? 1.4 : 1)),
+      speed: def.speed * (elite ? 0.88 : 1) * this.diff.enemySpeed,
+      damage: Math.round(def.damage * (1 + this.time / 260) * (elite ? 1.4 : 1) * this.diff.enemyDmg),
       radius: def.radius * (elite ? 1.35 : 1),
       xp: Math.round(def.xp * (elite ? 4 : 1)),
       color: def.color,
@@ -641,12 +657,12 @@ export class GameEngine {
 
   _spawnBoss(def, tier) {
     const pos = this._spawnPos(320);
-    const hp = Math.round(def.hp);
+    const hp = Math.round(def.hp * this.diff.bossHp);
     const b = {
       id: this.nextId++, type: def.id, def,
       x: pos.x, y: pos.y, vx: 0, vy: 0,
       hp, maxHp: hp, speed: def.speed,
-      damage: def.damage, radius: def.radius,
+      damage: Math.round(def.damage * this.diff.bossDmg), radius: def.radius,
       xp: def.xp, color: def.color,
       behavior: 'boss', pattern: def.pattern, tier,
       slow: 0, freeze: 0, burn: 0, flash: 0,
@@ -1114,7 +1130,7 @@ export class GameEngine {
     this.stats.score += Math.round((e.isBoss ? e.score : e.xp * 4) * (1 + Math.min(1.5, this.stats.combo / 60)));
     this._gainEnergy((e.isBoss ? 35 : e.elite ? 7 : 0.6) * (1 + this.relicSum('energy')));
 
-    const dustMul = (this.activeEvent?.id === 'gold' ? 1.6 : 1) * (this.activeEvent?.id === 'eclipse' ? 2 : 1);
+    const dustMul = (this.activeEvent?.id === 'gold' ? 1.6 : 1) * (this.activeEvent?.id === 'eclipse' ? 2 : 1) * this.diff.dust;
     const dustVal = (e.isBoss ? 45 : e.elite ? 8 : this.rng.chance(0.16) ? 1 : 0) * dustMul;
     if (dustVal > 0) this.drops.push({ x: e.x, y: e.y, kind: 'dust', value: dustVal, radius: 7, phase: this.rng.range(0, 6) });
 
@@ -1195,6 +1211,7 @@ export class GameEngine {
       const slowFactor = (e.slow > 0 ? 0.55 : 1) * (1 - Math.min(0.4, this.relicSum('slow'))) * (this.activeEvent?.id === 'gravity' ? 0.7 : 1);
       const dx = p.x - e.x, dy = p.y - e.y;
       const d = Math.hypot(dx, dy) || 1;
+      const oldX = e.x, oldY = e.y;
       let ux = dx / d, uy = dy / d;
       let spd = e.speed * slowFactor * (e.affix === 'swift' ? 1.35 : 1);
       e.actionCd -= dt;
@@ -1202,7 +1219,7 @@ export class GameEngine {
       switch (e.behavior) {
         case 'dasher':
           if (e.actionCd <= 0) { e.actionCd = this.rng.range(1.8, 2.8); e.stateTimer = 0.35; }
-          spd *= e.stateTimer > 0 ? 2.4 : 0.75;
+          spd *= e.stateTimer > 0 ? 1.9 : 0.75;
           if (e.stateTimer > 0) e.stateTimer -= dt;
           break;
         case 'shooter': {
@@ -1241,7 +1258,7 @@ export class GameEngine {
           break;
         case 'charge':
           if (e.actionCd <= 0) { e.actionCd = 2.6; e.stateTimer = 0.55; e.chargeX = ux; e.chargeY = uy; }
-          if (e.stateTimer > 0) { e.stateTimer -= dt; ux = e.chargeX; uy = e.chargeY; spd *= 3.4; }
+          if (e.stateTimer > 0) { e.stateTimer -= dt; ux = e.chargeX; uy = e.chargeY; spd *= 2.8; }
           break;
         case 'phantom':
           if (e.actionCd <= 0) {
@@ -1286,11 +1303,26 @@ export class GameEngine {
         e.x += -uy * spd * 0.22 * dt * (e.id % 2 ? 1 : -1);
         e.y += ux * spd * 0.22 * dt * (e.id % 2 ? 1 : -1);
       }
+      e.vx = (e.x - oldX) / dt; e.vy = (e.y - oldY) / dt;
+      // 接触威胁暴露埋点：按相对运动 CPA 判断是否构成真实必中接触
+      if (this.time - (e.threatAt ?? -10) > 0.9) {
+        const rvx = p.vx - e.vx, rvy = p.vy - e.vy;
+        const rv2 = rvx * rvx + rvy * rvy || 1;
+        const tc = clamp(-(dx * rvx + dy * rvy) / rv2, 0, 0.35);
+        const cpa = Math.hypot(dx + rvx * tc, dy + rvy * tc);
+        if (cpa < e.radius + p.radius - 3) {
+          this._markThreat();
+          e.threatAt = this.time;
+          this.stats.exposures++; this.stats.contactExposures++;
+        }
+      }
       // 与玩家接触
-      if (dist2(e.x, e.y, p.x, p.y) <= (e.radius + p.radius) ** 2) {
-        this._hurtPlayer(e.damage);
+      if (dist2(e.x, e.y, p.x, p.y) <= (e.radius + p.radius - 3) ** 2) {
+        this._markThreat();
+        if (this._hurtPlayer(e.damage)) this.stats.contactHits++;
+        // 无敌窗口内接触推开，避免无敌结束后立刻贴身连环受击
         if (!e.isBoss) {
-          e.x -= ux * 18; e.y -= uy * 18;
+          e.x -= ux * 75; e.y -= uy * 75;
         }
       }
       alive.push(e);
@@ -1306,21 +1338,25 @@ export class GameEngine {
       this.effects.push({ kind: 'nova', x: b.x, y: b.y, radius: 180, color: b.color, life: 0.45, maxLife: 0.45 });
       this.emit('bossPhase', { boss: b, phase: newPhase });
     }
-    if (b.actionCd <= 0.38 && b.actionCd > 0) b.telegraph = Math.min(0.38, b.actionCd);
+    if (b.actionCd <= 0.6 && b.actionCd > 0) b.telegraph = Math.min(0.6, b.actionCd);
     if (b.actionCd > 0) return;
     b.telegraph = 0;
-    const baseCd = Math.max(0.75, 1.9 - (b.phase - 1) * 0.35);
+    const baseCd = Math.max(0.95, (2.15 - (b.phase - 1) * 0.3) / Math.sqrt(this.diff.bossRate));
     b.actionCd = baseCd;
     const pattern = b.pattern;
     const speed = 155 + b.phase * 22;
     const dmg = b.damage;
-    const n = 10 + b.phase * 3;
+    const n = 8 + b.phase * 2;
     if (pattern === 'ring' || pattern === 'all') {
       const off = this.time * 0.6;
-      for (let i = 0; i < n; i++) this._fireEnemyBullet(b.x, b.y, off + (i / n) * Math.PI * 2, speed, dmg, b.color);
+      for (let i = 0; i < n; i++) {
+        // 环形弹幕留两道安全缺口，保证密集但可躲
+        if (i === 0 || i === Math.floor(n / 2)) continue;
+        this._fireEnemyBullet(b.x, b.y, off + (i / n) * Math.PI * 2, speed, dmg, b.color);
+      }
     }
     if (pattern === 'spiral' || pattern === 'all') {
-      const arms = b.phase + 2;
+      const arms = b.phase + 1;
       b.stateTimer += 0.42;
       for (let i = 0; i < arms; i++) {
         this._fireEnemyBullet(b.x, b.y, b.stateTimer + (i / arms) * Math.PI * 2, speed * 1.1, dmg, '#a78bfa');
@@ -1340,8 +1376,8 @@ export class GameEngine {
   _fireEnemyBullet(x, y, angle, speed, damage, color) {
     if (this.ebullets.length > 300) this.ebullets.shift();
     this.ebullets.push({
-      x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-      damage, radius: 6, color, life: 5.5,
+      x, y, vx: Math.cos(angle) * speed * this.diff.bulletSpeed, vy: Math.sin(angle) * speed * this.diff.bulletSpeed,
+      damage: Math.round(damage * this.diff.bulletDmg), radius: 6, color, life: 5.5,
     });
   }
 
@@ -1355,6 +1391,20 @@ export class GameEngine {
       b.life -= dt;
       if (b.life <= 0) continue;
       b.x += b.vx * dt; b.y += b.vy * dt;
+      // 危险暴露埋点：预测 0.4s 内弹道与玩家碰撞，用于量化躲避容错率
+      this._markThreat();
+      if (!b.counted) {
+        const rx = p.x - b.x, ry = p.y - b.y;
+        const v2 = b.vx * b.vx + b.vy * b.vy || 1;
+        const tc = (rx * b.vx + ry * b.vy) / v2;
+        if (tc > 0 && tc < 0.4) {
+          const cx = b.x + b.vx * tc - p.x, cy = b.y + b.vy * tc - p.y;
+          if (Math.hypot(cx, cy) < b.radius + p.radius - 3) {
+            b.counted = true;
+            this.stats.exposures++; this.stats.bulletExposures++;
+          }
+        }
+      }
       let blocked = false;
       if (aegisSt && aegis.points) {
         const r = aegisSt.evolved ? 24 : 18;
@@ -1377,7 +1427,9 @@ export class GameEngine {
       }
       if (blocked) continue;
       if (dist2(b.x, b.y, p.x, p.y) <= (b.radius + p.radius - 3) ** 2) {
-        this._hurtPlayer(b.damage);
+        if (!b.counted) { b.counted = true; this.stats.exposures++; this.stats.bulletExposures++; }
+        this._markThreat();
+        if (this._hurtPlayer(b.damage)) this.stats.bulletHits++;
         continue;
       }
       alive.push(b);
@@ -1387,8 +1439,11 @@ export class GameEngine {
 
   _hurtPlayer(dmg) {
     const p = this.player;
-    if (p.invuln > 0) return;
-    p.invuln = 0.55;
+    if (p.invuln > 0) return false;
+    p.invuln = 1.1;
+    p.escapeBoost = 0.7;
+    this.stats.hitsTaken++;
+    if (p.threatWindowActive) { this.stats.threatFailures++; p.threatWindowActive = false; }
     this.stats.damageTaken += dmg;
     this.stats.combo = 0;
     this.noHitStreak = 0;
@@ -1404,6 +1459,7 @@ export class GameEngine {
     }
     this._shake(7);
     this.emit('hurt', { dmg });
+    return true;
   }
 
   _updateVortexes(dt) {
@@ -1515,11 +1571,11 @@ export class GameEngine {
 
   _gainXp(amount) {
     const p = this.player;
-    p.xp += amount * this.xpMult;
+    p.xp += amount * this.xpMult * this.diff.xp;
     while (p.xp >= p.xpNext) {
       p.xp -= p.xpNext;
       p.level++;
-      p.xpNext = Math.round(12 + p.level * 7 + Math.pow(p.level, 1.55) * 1.2);
+      p.xpNext = Math.round(10 + p.level * 6.5 + Math.pow(p.level, 1.5) * 1.15);
       this.pendingLevels++;
       this.stats.level = p.level;
       this.emit('xpLevel', { level: p.level });
@@ -1808,6 +1864,14 @@ export class GameEngine {
       boons: [...this.boons],
       contractsDone: this.contracts.filter(c => c.done).length,
       contractsTotal: this.contracts.length,
+      difficulty: this.difficulty,
+      difficultyName: this.diff.name,
+      exposures: this.stats.exposures,
+      hitsTaken: this.stats.hitsTaken,
+      dodgeRate: this.stats.exposures ? Math.max(0, 1 - this.stats.hitsTaken / this.stats.exposures) : 1,
+      threatWindows: this.stats.threatWindows,
+      threatFailures: this.stats.threatFailures,
+      windowFault: this.stats.threatWindows ? this.stats.threatFailures / this.stats.threatWindows : 0,
       ults: this.stats.ults,
       fevers: this.stats.fevers,
       shopBought: this.shopBought,
