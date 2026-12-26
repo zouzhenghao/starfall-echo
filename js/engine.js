@@ -3,7 +3,7 @@
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
   ENEMIES, BOSSES, BIOMES, EVENTS, SYNERGIES, SYNERGY_MAP, BOONS, AFFIXES,
-  ULTIMATES, COMBO_RANKS, CONTRACTS, LORE_MAP, SHIP_OFFERS, DIFFICULTIES, DIFFICULTY_MAP, EVENT_CHOICES,
+  ULTIMATES, COMBO_RANKS, CONTRACTS, LORE_MAP, SHIP_OFFERS, DIFFICULTIES, DIFFICULTY_MAP, EVENT_CHOICES, CHASER_SPEED_RATIO,
 } from './data.js';
 import { RNG, dailySeed, dailyKey } from './rng.js';
 import { talentBonuses } from './storage.js';
@@ -77,6 +77,8 @@ export class GameEngine {
       shield: bonus.shield + (this.char.id === 'vanguard' ? 1 : 0),
       maxShield: bonus.shield + (this.char.id === 'vanguard' ? 3 : 0),
       invuln: 0,
+      guardCd: 0, guardMax: 2.5,
+      contactGrace: 0,
       escapeBoost: 0,
       shieldTick: 0,
       regenAcc: 0,
@@ -133,7 +135,7 @@ export class GameEngine {
       bossesKilled: 0, evolutions: 0, level: 1, time: 0,
       noHit3: true, hitAt: Infinity, ults: 0, fevers: 0,
       exposures: 0, hitsTaken: 0, bulletExposures: 0, bulletHits: 0, contactExposures: 0, contactHits: 0,
-      threatWindows: 0, threatFailures: 0, perfectDodges: 0, eventChoices: 0,
+      threatWindows: 0, threatFailures: 0, perfectDodges: 0, eventChoices: 0, guards: 0,
     };
 
     this.enemies = [];
@@ -367,6 +369,8 @@ export class GameEngine {
   _updateTimers(dt) {
     const p = this.player;
     if (p.invuln > 0) p.invuln -= dt;
+    if (p.guardCd > 0) p.guardCd -= dt;
+    if (p.contactGrace > 0) p.contactGrace -= dt;
     if (p.escapeBoost > 0) p.escapeBoost -= dt;
     if (p.critBonus > 0) p.critBonus -= dt;
     if (p.dodgeCd > 0) p.dodgeCd -= dt;
@@ -631,7 +635,7 @@ export class GameEngine {
       if (len <= 0.08) { ix = p.facingX; iy = p.facingY; }
       p.dodgeCd = p.dodgeMax;
       p.dodgeTime = 0.30;
-      p.invuln = Math.max(p.invuln, 0.55);
+      p.invuln = Math.max(p.invuln, 0.62);
       p.critBonus = 1.5;
       this.stats.dodges++;
       this.emit('dodge', { x: p.x, y: p.y });
@@ -652,7 +656,7 @@ export class GameEngine {
     }
     let spd = this.moveSpeed;
     if (p.escapeBoost > 0) spd *= 1.3;
-    if (p.dodgeTime > 0) spd *= 2.7;
+    if (p.dodgeTime > 0) spd *= 3.0;
     // 引力奇点轻微减速玩家不影响操作
     p.vx = ix * spd; p.vy = iy * spd;
     p.x += p.vx * dt; p.y += p.vy * dt;
@@ -691,7 +695,7 @@ export class GameEngine {
     const t = this.time;
     const bi = this.biome;
     const over = Math.max(0, t - MAIN_DURATION);
-    let rate = (1.1 + t / 24 + over / 14) * this.diff.spawn;
+    let rate = (0.76 + t / 32 + over / 20) * this.diff.spawn;
     if (this.activeEvent && this.activeEvent.id === 'swarm') rate *= 2;
     if (this.enemies.length > 220) rate *= 0.35;
     if (this.mode === 'main' && this.bossSchedule[this.bossSchedule.length - 1]?.defeated) rate *= 0.25;
@@ -740,11 +744,13 @@ export class GameEngine {
     const pos = this._spawnPos(forcedType ? 120 : 290);
     const elite = !forcedType && this.time > 90 && this.rng.chance(0.045 * this.diff.elite);
     const hp = Math.round(def.hp * this.hpScale * (elite ? 4.2 : 1) * this.diff.enemyHp);
+    // 追击型小兵按角色基础移速略快一点校准；不随玩家移速遗物/天赋膨胀，保证构筑收益
+    const baseSpeed = CHASER_SPEED_RATIO[def.id] ? this.char.speed * CHASER_SPEED_RATIO[def.id] : def.speed;
     const e = {
       id: this.nextId++, type: def.id, def,
       x: pos.x, y: pos.y, vx: 0, vy: 0,
       hp, maxHp: hp,
-      speed: def.speed * (elite ? 0.88 : 1) * this.diff.enemySpeed,
+      speed: baseSpeed * (elite ? 0.88 : 1) * this.diff.enemySpeed,
       damage: Math.round(def.damage * (1 + this.time / 260) * (elite ? 1.4 : 1) * this.diff.enemyDmg),
       radius: def.radius * (elite ? 1.35 : 1),
       xp: Math.round(def.xp * (elite ? 4 : 1)),
@@ -1315,6 +1321,7 @@ export class GameEngine {
     for (const e of this.enemies) {
       if (e.dead) continue;
       if (e.flash > 0) e.flash -= dt;
+      if (e.dashWarn) { e.dashWarn.t -= dt; if (e.dashWarn.t <= 0) e.dashWarn = null; }
       if (e.freeze > 0) { e.freeze -= dt; alive.push(e); continue; }
       if (e.burn > 0) {
         e.burn -= dt;
@@ -1327,13 +1334,16 @@ export class GameEngine {
       const d = Math.hypot(dx, dy) || 1;
       const oldX = e.x, oldY = e.y;
       let ux = dx / d, uy = dy / d;
-      let spd = e.speed * slowFactor * (e.affix === 'swift' ? 1.35 : 1);
+      let spd = e.speed * slowFactor * (e.affix === 'swift' ? 1.15 : 1);
       e.actionCd -= dt;
 
       switch (e.behavior) {
         case 'dasher':
-          if (e.actionCd <= 0) { e.actionCd = this.rng.range(1.8, 2.8); e.stateTimer = 0.35; }
-          spd *= e.stateTimer > 0 ? 1.9 : 0.75;
+          if (e.actionCd <= 0) {
+            e.actionCd = this.rng.range(1.8, 2.8); e.stateTimer = 0.35;
+            e.dashWarn = { dx: ux, dy: uy, t: 0.42, max: 0.42 };
+          }
+          spd *= e.stateTimer > 0 ? 1.28 : 0.94;
           if (e.stateTimer > 0) e.stateTimer -= dt;
           break;
         case 'shooter': {
@@ -1371,8 +1381,11 @@ export class GameEngine {
           }
           break;
         case 'charge':
-          if (e.actionCd <= 0) { e.actionCd = 2.6; e.stateTimer = 0.55; e.chargeX = ux; e.chargeY = uy; }
-          if (e.stateTimer > 0) { e.stateTimer -= dt; ux = e.chargeX; uy = e.chargeY; spd *= 2.8; }
+          if (e.actionCd <= 0) {
+            e.actionCd = 2.6; e.stateTimer = 0.55; e.chargeX = ux; e.chargeY = uy;
+            e.dashWarn = { dx: ux, dy: uy, t: 0.55, max: 0.55 };
+          }
+          if (e.stateTimer > 0) { e.stateTimer -= dt; ux = e.chargeX; uy = e.chargeY; spd *= 1.95; }
           break;
         case 'phantom':
           if (e.actionCd <= 0) {
@@ -1433,10 +1446,17 @@ export class GameEngine {
       // 与玩家接触
       if (dist2(e.x, e.y, p.x, p.y) <= (e.radius + p.radius - 3) ** 2) {
         this._markThreat();
-        if (this._hurtPlayer(e.damage)) this.stats.contactHits++;
-        // 无敌窗口内接触推开，避免无敌结束后立刻贴身连环受击
-        if (!e.isBoss) {
-          e.x -= ux * 75; e.y -= uy * 75;
+        if (p.contactGrace > 0) {
+          // 贴身宽限期内只推开不重复扣血，防止被怪群黏住连击
+          if (!e.isBoss) { e.x -= ux * 150; e.y -= uy * 150; e.slow = Math.max(e.slow, 0.7); }
+        } else if (this._hurtPlayer(e.damage)) {
+          this.stats.contactHits++;
+          p.contactGrace = 0.9;
+          if (!e.isBoss) { e.x -= ux * 150; e.y -= uy * 150; e.slow = Math.max(e.slow, 0.7); }
+        } else if (!e.isBoss) {
+          // 无敌/护盾窗口内接触也推开，避免无敌结束后立刻贴身连环受击
+          e.x -= ux * 150; e.y -= uy * 150;
+          e.slow = Math.max(e.slow, 0.7);
         }
       }
       alive.push(e);
@@ -1554,8 +1574,29 @@ export class GameEngine {
   _hurtPlayer(dmg) {
     const p = this.player;
     if (p.invuln > 0) return false;
-    p.invuln = 1.1;
-    p.escapeBoost = 0.7;
+    // 相位应急护盾：每 22 秒充能一次，抵消一次贴身围殴伤害并推开周围小兵
+    if (p.guardCd <= 0) {
+      p.guardCd = p.guardMax;
+      this.stats.guards++;
+      p.invuln = Math.max(p.invuln, 1.5);
+      p.contactGrace = Math.max(p.contactGrace, 1.5);
+      p.escapeBoost = Math.max(p.escapeBoost, 0.9);
+      this._buildGrid();
+      for (const e of this.grid.query(p.x, p.y, 220, [])) {
+        if (e.dead || e.hp <= 0 || e.isBoss) continue;
+        const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy) || 1;
+        if (d < 220) {
+          e.x += (dx / d) * 170; e.y += (dy / d) * 170;
+          e.slow = Math.max(e.slow, 0.75);
+        }
+      }
+      this.effects.push({ kind: 'nova', x: p.x, y: p.y, radius: 220, color: '#5ee7ff', life: 0.42, maxLife: 0.42 });
+      this.emit('phaseGuard', {});
+      return false;
+    }
+    p.invuln = 1.7;
+    p.contactGrace = 1.7;
+    p.escapeBoost = 1.0;
     this.stats.hitsTaken++;
     if (p.threatWindowActive) { this.stats.threatFailures++; p.threatWindowActive = false; }
     this.stats.damageTaken += dmg;

@@ -137,6 +137,7 @@ export class ObserverProtocol {
     this._activeFlags = [];
     this.autoPicks = 0;
     this.microPhases = 0;
+    this._microCd = 0;
     this.steer = { x: 1, y: 0 };
     this.omega = 0;
     this.throttle = 0.6;
@@ -415,8 +416,9 @@ export class ObserverProtocol {
     this.omega += (omegaTarget - this.omega) * (1 - Math.exp(-dt * sm.spring));
     const nextAngle = steerAngle + clamp(this.omega * dt, -maxOmega * dt, maxOmega * dt);
     this.steer = { x: Math.cos(nextAngle), y: Math.sin(nextAngle) };
-    const targetThrottle = clamp(0.84 + Math.min(0.16, bestRisk * 0.01), 0.84, 1);
-    this.throttle += (targetThrottle - this.throttle) * (1 - Math.exp(-dt * sm.throttleResp));
+    // 仿真与真实输出统一按全速前进（起步仍由 throttleResp 平滑加速），
+    // 避免「仿真按全速算、实际只跑 0.84 倍」导致被贴近速度的追击兵追上
+    this.throttle += (1 - this.throttle) * (1 - Math.exp(-dt * sm.throttleResp));
 
     // 精准紧急闪避：仅在必中风险迫近且存在更优安全方向时触发
     this.dodgeHold = Math.max(0, this.dodgeHold - dt);
@@ -437,8 +439,11 @@ export class ObserverProtocol {
 
     // 极限反射（观测者协议辅助能力）：仅当仿真确认所有方向在 0.24s 内均会命中、
     // 且闪避冷却未就绪时，触发 0.14s 微相位规避；会永久标记辅助局。
-    if (currentFatal > 0 && bestFatal > 0 && p.dodgeCd > 0 && p.invuln <= 0) {
-      p.invuln = Math.max(p.invuln, 0.14);
+    this._microCd = Math.max(0, (this._microCd || 0) - dt);
+    // 仅在连续多步全方向必中时才启用微相位，优先靠真实轨迹规避与闪避
+    if (currentFatal >= 2 && bestFatal >= 2 && p.dodgeCd > 0 && p.invuln <= 0 && this._microCd <= 0) {
+      this._microCd = 8.0;
+      p.invuln = Math.max(p.invuln, 0.32);
       engine.markAssist('microPhase');
       this.microPhases++;
     }

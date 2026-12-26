@@ -557,7 +557,12 @@ test('受击容错窗口：无敌、脱离加速与暴露埋点', () => {
   e._fireEnemyBullet(e.player.x + 30, e.player.y, Math.PI, 200, 12, '#fff');
   assert.equal(e.ebullets.length, beforeBullets + 1);
   for (let i = 0; i < 20; i++) e._updateEnemyBullets(1 / 60);
-  assert.ok(e.stats.exposures >= 1 && e.stats.hitsTaken >= 1);
+  assert.ok(e.stats.exposures >= 1);
+  assert.equal(e.stats.hitsTaken, 0, '首击应由相位应急护盾抵消');
+  assert.ok(e.player.guardCd > 0 && e.player.invuln > 0, '护盾触发后应进入冷却并给脱离窗口');
+  e.player.invuln = 0;
+  e._hurtPlayer(12); // 护盾冷却中应正常受伤
+  assert.ok(e.stats.hitsTaken >= 1);
   assert.ok(e.player.invuln >= 1.0 && e.player.escapeBoost > 0, '受击后应提供脱离窗口');
   const beforeHp = e.player.hp;
   e._hurtPlayer(999); // 无敌期内不应重复受伤
@@ -627,6 +632,43 @@ test('v1.5 修复回归：商船空池退款、祝福冷却范围与商店状态
   const base = new GameEngine({ mode: 'main', charId: 'ranger', seed: 8804 });
   assert.ok(Math.abs(e2.weaponStats({ id: 'pulse', level: 1 }).cooldown - 0.72) < 0.01);
   assert.ok(e2.weaponStats({ id: 'singularity', level: 1 }).cooldown < base.weaponStats({ id: 'singularity', level: 1 }).cooldown * 0.75);
+});
+
+test('v1.6：追击小兵速度贴近主角、冲刺略快与脱离公平性', () => {
+  for (const c of CHARACTERS) {
+    const e = new GameEngine({ mode: 'main', charId: c.id, seed: 9101, difficulty: 'nightmare' });
+    const d = e._spawnEnemy('drifter');
+    const spitter = e._spawnEnemy('spitter');
+    const ratio = d.speed / e.moveSpeed;
+    assert.ok(ratio > 0.8 && ratio < 0.92, `${c.id} 追击兵速度比应在 0.8~0.92：${ratio}`);
+    assert.ok(spitter.speed < e.moveSpeed * 0.4, '远程兵应明显慢于主角');
+    const base = d.speed;
+    e.relics.speed = 3;
+    assert.equal(d.speed, base, '移速遗物不应抬高小兵速度');
+    assert.ok(e.moveSpeed > c.speed, '移速遗物应真正拉开差距');
+  }
+  const e2 = new GameEngine({ mode: 'main', charId: 'ranger', seed: 9102, difficulty: 'nightmare' });
+  const sk = e2._spawnEnemy('skitter');
+  sk.actionCd = 0;
+  e2._updateEnemies(1 / 60);
+  assert.ok(sk.dashWarn && sk.dashWarn.t > 0, '冲刺前应有预警线');
+  assert.ok(sk.speed * 1.28 > e2.moveSpeed, '冲刺瞬间应略快于主角');
+  assert.ok(sk.speed * 1.28 < e2.moveSpeed * 1.15, '冲刺不应远超主角');
+});
+
+test('v1.6：相位应急护盾冷却与推开效果', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 9103 });
+  const foe = e._spawnEnemy('drifter');
+  foe.x = e.player.x + 40; foe.y = e.player.y;
+  const hp = e.player.hp;
+  assert.equal(e._hurtPlayer(20), false, '护盾应抵消首击');
+  assert.equal(e.player.hp, hp);
+  assert.ok(e.player.guardCd > 2);
+  assert.ok(foe.x > e.player.x + 100, '应推开周围小兵');
+  assert.ok(e.drainEvents().some(ev => ev.type === 'phaseGuard'));
+  e.player.invuln = 0;
+  assert.equal(e._hurtPlayer(20), true, '护盾冷却中应正常受伤');
+  assert.ok(e.player.hp < hp);
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

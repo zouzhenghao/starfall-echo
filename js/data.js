@@ -157,6 +157,17 @@ export const ENEMIES = [
   { id: 'wisp', name: '星尘幽灯', icon: '✧', hp: 48, speed: 96, damage: 11, radius: 11, xp: 13, behavior: 'orbiter', color: '#7ce9ff', minTime: 150 },
   { id: 'warden', name: '棱镜守卫', icon: '◆', hp: 145, speed: 44, damage: 18, radius: 19, xp: 20, behavior: 'reflect', color: '#c78cff', minTime: 300 },
 ];
+// 追击型小兵相对「角色基础移速」的倍率：常规约 0.82~0.86（紧跟主角、不再像蜗牛），
+// 冲刺/疾行时短时略快于主角约 1.04~1.10 倍，兼顾追击压迫感与走位公平性。
+// 玩家通过移速遗物/天赋/闪避可真正拉开差距。远程、阵地、坦克型保留原速。
+export const CHASER_SPEED_RATIO = {
+  drifter: 0.84,
+  skitter: 0.82,
+  splitter: 0.83,
+  bomber: 0.86,
+  phantom: 0.84,
+};
+
 export const BOSSES = [
   { id: 'warden', name: '坠星守望者', icon: '◈', time: 180, hp: 1150, speed: 58, damage: 16, radius: 32, xp: 120, color: '#ff6b8a', pattern: 'ring', score: 600 },
   { id: 'weaver', name: '回响织网者', icon: '✳', time: 420, hp: 4000, speed: 66, damage: 20, radius: 36, xp: 260, color: '#a78bfa', pattern: 'spiral', score: 1600 },
@@ -378,7 +389,7 @@ export const EVENT_CHOICES = [
   },
 ];
 
-export const VERSION = '1.5.0';
+export const VERSION = '1.6.0';
 
 // 星环商船：每 150 秒空投信标，拾取后以本局星尘交易
 export const SHIP_OFFERS = [

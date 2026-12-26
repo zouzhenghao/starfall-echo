@@ -246,6 +246,20 @@ export class Renderer {
   _drawEnemies(ctx, engine, view) {
     for (const e of engine.enemies) {
       if (e.dead || !this._inView(view, e.x, e.y, e.radius + 12)) continue;
+      // 冲刺预警线：给玩家明确的反应窗口，让「略快于主角」的突进保持公平
+      if (e.dashWarn) {
+        const k = Math.max(0, e.dashWarn.t / e.dashWarn.max);
+        const len = e.behavior === 'charge' ? 150 : 95;
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.strokeStyle = `rgba(255, 130, 110, ${(0.22 + 0.55 * (1 - k)).toFixed(2)})`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath(); ctx.moveTo(0, 0);
+        ctx.lineTo(e.dashWarn.dx * len, e.dashWarn.dy * len);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.save(); ctx.translate(e.x, e.y);
       const r = e.radius;
       if (e.flash > 0) ctx.globalAlpha = 0.9;

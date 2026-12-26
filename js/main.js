@@ -615,6 +615,11 @@ function consumeEvents() {
         vibrate([14, 18, 24]);
         ui.toast('↯ 极限闪避 · 回响反击！', 1400);
         break;
+      case 'phaseGuard':
+        sound.play('dodge');
+        vibrate(20);
+        ui.toast('⛨ 相位应急护盾 · 脱离包围', 1400);
+        break;
       case 'shopRefund':
         ui.toast(`⚖ ${ev.reason}，已退还星尘`, 1800);
         break;
