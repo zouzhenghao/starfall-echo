@@ -62,33 +62,21 @@ body { user-select: none; }
 .icon-btn { width: 32px; height: 32px; flex: 0 0 32px; background: var(--panel); border: 1px solid rgba(230,240,255,.25);
   color: var(--txt); border-radius: 4px; font-size: 18px; cursor: pointer; font-family: var(--mono); }
 .icon-btn:hover { border-color: var(--cyan); }
-.boss-info { flex: 1; min-width: 0; }
-.boss-name-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px; }
-#boss-name { color: var(--txt); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#round-tag { color: var(--dim); font-size: 10px; }
-.boss-bar { height: 6px; background: #1a2030; border: 1px solid rgba(230,240,255,.25); border-radius: 2px; overflow: hidden; }
-#boss-bar-fill { height: 100%; width: 100%; background: linear-gradient(90deg, var(--red), var(--gold)); transition: width .25s; }
+.status-info { flex: 1; min-width: 0; }
+.status-row { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.time-tag { font-size: 15px; color: #fff; font-weight: bold; letter-spacing: .08em; }
+.attack-name { font-size: 11px; color: var(--gold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta-line { display: flex; gap: 6px; flex-wrap: wrap; margin: 7px 0; }
 .chip { font-size: 10px; color: var(--dim); border: 1px solid rgba(230,240,255,.18); padding: 2px 6px; border-radius: 3px; }
 .chip-assist { color: var(--gold); border-color: rgba(255,209,102,.5); background: rgba(255,209,102,.08); }
 .chip-soul { color: var(--cyan); border-color: rgba(124,231,255,.35); }
-
-.dialogue-box { border: 2px solid var(--line); background: #080a12; border-radius: 3px; min-height: 96px;
-  display: flex; gap: 10px; padding: 9px 10px; margin-bottom: 9px; cursor: pointer; }
-.boss-portrait { margin: 0; font-size: 11px; line-height: 1.15; color: var(--cyan); white-space: pre; font-family: var(--mono); flex: 0 0 auto; }
-.dialogue-body { flex: 1; min-width: 0; }
-.dialogue-speaker { font-size: 10px; color: var(--gold); letter-spacing: .08em; margin-bottom: 5px; }
-.dialogue-text { margin: 0; font-size: 13px; line-height: 1.65; color: #fff; min-height: 44px; white-space: pre-wrap; }
-.dialogue-text::after { content: '▌'; color: var(--cyan); animation: blink .9s steps(1) infinite; }
-@keyframes blink { 50% { opacity: 0; } }
+.chip-combo { color: var(--mint); border-color: rgba(142,245,194,.35); }
 
 .arena-shell { position: relative; border: 2px solid var(--line); background: #05060c; line-height: 0;
   box-shadow: 0 0 24px rgba(120,180,255,.08); touch-action: none; }
 #arena-canvas { width: 100%; display: block; aspect-ratio: 360 / 216; }
-.telemetry { position: absolute; top: 6px; left: 8px; font-size: 9px; line-height: 1.45; color: var(--mint);
-  background: rgba(0,0,0,.68); padding: 4px 6px; white-space: pre; pointer-events: none; }
-.auto-choice-badge { position: absolute; top: 6px; right: 8px; font-size: 10px; color: var(--mint);
-  background: rgba(0,0,0,.72); border: 1px solid rgba(142,245,194,.5); padding: 2px 6px; }
+.telemetry { position: absolute; top: 6px; right: 8px; font-size: 8px; line-height: 1.4; color: var(--mint);
+  background: rgba(0,0,0,.55); padding: 3px 5px; white-space: pre; pointer-events: none; text-align: right; }
 
 .hp-line { display: flex; align-items: center; gap: 8px; margin: 9px 0; }
 .hp-label { font-size: 11px; color: var(--red); font-weight: bold; }
@@ -96,21 +84,20 @@ body { user-select: none; }
 #hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #e62e48, #ff6b7a); transition: width .18s; }
 .hp-text { font-size: 11px; color: var(--txt); min-width: 50px; text-align: right; }
 .kr-text { font-size: 10px; color: #c9a4ff; }
+.shield-text { font-size: 10px; color: var(--cyan); }
 
-.command-box { border: 2px solid var(--line); background: #080a12; padding: 8px; border-radius: 3px; }
-.command-head { display: flex; justify-content: space-between; font-size: 10px; color: var(--dim); margin-bottom: 7px; }
-.command-hint { color: rgba(143,164,196,.6); }
-.command-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.cmd-btn { background: #0e1320; border: 1px solid rgba(230,240,255,.22); color: var(--txt);
-  padding: 8px 2px; border-radius: 3px; cursor: pointer; font-family: var(--mono); font-size: 12px; position: relative; transition: .15s; }
-.cmd-btn small { display: block; font-size: 8px; color: var(--dim); margin-top: 2px; letter-spacing: .06em; }
-.cmd-btn.selected { border-color: var(--gold); background: rgba(255,209,102,.12); color: var(--gold); }
-.cmd-btn:disabled { cursor: default; opacity: .78; }
-.cmd-btn.ai-pick { border-color: var(--mint) !important; background: rgba(142,245,194,.14) !important;
-  color: var(--mint) !important; box-shadow: 0 0 14px rgba(142,245,194,.3); animation: aiPulse 1s ease-in-out infinite; }
-.cmd-btn.ai-pick::after { content: '✦ AI'; position: absolute; top: -8px; right: -3px; font-size: 8px;
-  background: #0c2b24; border: 1px solid var(--mint); padding: 0 3px; border-radius: 2px; }
-@keyframes aiPulse { 50% { box-shadow: 0 0 20px rgba(142,245,194,.55); } }
+.skill-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.skill-btn { position: relative; overflow: hidden; background: #0e1320; border: 1px solid rgba(230,240,255,.25);
+  color: var(--txt); border-radius: 4px; padding: 8px 7px; cursor: pointer; text-align: left;
+  display: flex; align-items: center; gap: 6px; font-family: var(--mono); }
+.skill-btn:active { border-color: var(--cyan); background: rgba(124,231,255,.14); }
+.skill-ico { font-size: 18px; color: var(--cyan); flex: none; }
+.skill-txt { flex: 1; min-width: 0; }
+.skill-txt strong { display: block; font-size: 11px; white-space: nowrap; }
+.skill-txt small { display: block; font-size: 8px; color: var(--dim); margin-top: 2px; white-space: nowrap; }
+.cd-tag { font-size: 9px; color: var(--mint); flex: none; }
+.cd-tag.cooling { color: var(--dim); }
+.cd-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--cyan); transition: width .08s linear; }
 
 .touch-bar { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 10px; }
 .dpad { display: grid; grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 34px); gap: 3px; }

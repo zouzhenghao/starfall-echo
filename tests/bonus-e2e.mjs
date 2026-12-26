@@ -1,4 +1,4 @@
-// 回响审判 · 躲避球 —— 浏览器端到端验收（Node 22 内置 WebSocket + CDP）
+// 回响审判 · 躲避球 2.0 —— 浏览器端到端验收（CDP，无第三方依赖）
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,24 +11,21 @@ const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Pro
   .find(p => fs.existsSync(p));
 if (!CHROME) { console.error('Chrome not found'); process.exit(1); }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json' };
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(req.url.split('?')[0]);
   let rel = u === '/' ? 'bonus/index.html' : u.replace(/^\/+/, '');
   if (rel.endsWith('/')) rel += 'index.html';
   const file = path.join(ROOT, rel);
-  if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-    res.writeHead(404); res.end('not found'); return;
-  }
+  if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
   fs.createReadStream(file).pipe(res);
 });
-
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
 const baseUrl = process.env.E2E_URL || `http://127.0.0.1:${port}/bonus/`;
-const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'echo-dodge-e2e-'));
-const dbgPort = 9500 + Math.floor(Math.random() * 400);
+const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'echo-dodge2-e2e-'));
+const dbgPort = 9600 + Math.floor(Math.random() * 300);
 const chrome = spawn(CHROME, [
   '--headless=new', '--no-sandbox', '--disable-gpu', '--mute-audio',
   `--remote-debugging-port=${dbgPort}`, `--user-data-dir=${userDir}`,
@@ -45,14 +42,10 @@ async function fetchJSON(url) {
   throw new Error('CDP endpoint timeout');
 }
 let ws, msgId = 0;
-const pending = new Map();
-const consoleErrors = [];
+const pending = new Map(), consoleErrors = [];
 function send(method, params = {}) {
   const id = ++msgId;
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ id, method, params }));
-  });
+  return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })); });
 }
 async function evalJS(expression) {
   const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -75,8 +68,7 @@ async function check(name, fn) {
 
 try {
   const targets = await fetchJSON(`http://127.0.0.1:${dbgPort}/json/list`);
-  const target = targets.find(t => t.type === 'page');
-  ws = new WebSocket(target.webSocketDebuggerUrl);
+  ws = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
   await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
   ws.addEventListener('message', ev => {
     const m = JSON.parse(ev.data);
@@ -84,12 +76,8 @@ try {
       const p = pending.get(m.id); pending.delete(m.id);
       if (m.error) p.reject(new Error(m.error.message)); else p.resolve(m.result);
     }
-    if (m.method === 'Runtime.exceptionThrown') {
-      consoleErrors.push('exception: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
-    }
-    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
-      consoleErrors.push('console: ' + m.params.args.map(a => a.value || a.description).join(' '));
-    }
+    if (m.method === 'Runtime.exceptionThrown') consoleErrors.push('exception: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') consoleErrors.push('console: ' + m.params.args.map(a => a.value || a.description).join(' '));
   });
   await send('Page.enable');
   await send('Runtime.enable');
@@ -97,65 +85,77 @@ try {
   await send('Page.navigate', { url: baseUrl });
   await sleep(600);
 
-  console.log('=== 回响审判 · 躲避球端到端验收 ===');
+  console.log('=== 回响审判 · 躲避球 2.0 端到端验收 ===');
 
-  await check('标题页：难度、入口与主站返回链接', async () => {
+  await check('标题页：四档难度、无剧情入口、手机无溢出', async () => {
     const r = await evalJS(`(() => ({
       diff: document.querySelectorAll('.diff-btn').length,
       hasEasy: !!document.querySelector('.diff-btn[data-diff="easy"]'),
       hasJudge: !!document.querySelector('.diff-btn[data-diff="judgement"]'),
       back: document.querySelector('.back-link')?.getAttribute('href'),
-      title: document.title,
       version: EchoDodge.VERSION,
+      noDialogue: !document.getElementById('dialogue-box'),
+      noCommand: !document.getElementById('command-box'),
       overflow: document.documentElement.scrollWidth > window.innerWidth + 2,
     }))()`);
     assert.equal(r.diff, 4);
     assert.equal(r.hasEasy, true);
     assert.equal(r.hasJudge, true);
     assert.equal(r.back, '../index.html');
-    assert.equal(r.version, '1.0.0');
-    assert.equal(r.overflow, false, '手机端不应横向溢出');
+    assert.equal(r.version, '2.0.0');
+    assert.equal(r.noDialogue, true);
+    assert.equal(r.noCommand, true);
+    assert.equal(r.overflow, false);
+    await screenshot('shot-bonus-2-title.jpg');
     return true;
   });
 
   await check('主站入口指向附加版', async () => {
-    const r = await fetch(new URL('../index.html', baseUrl)).then(x => x.text());
-    assert.ok(r.includes('href="./bonus/"'), '主站缺少附加版入口');
+    const html = await fetch(new URL('../index.html', baseUrl)).then(x => x.text());
+    assert.ok(html.includes('href="./bonus/"'));
     return true;
   });
 
   await check('暗号 ↑↑↓↓←→←→BA 解锁隐藏外挂', async () => {
-    const seq = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','KeyB','KeyA'];
-    for (const code of seq) { await key(code); await key(code, 'keyUp'); }
-    const r = await evalJS(`({ unlocked: EchoDodge.observer.unlocked, entry: !document.getElementById('btn-observer').classList.contains('hidden') })`);
-    assert.equal(r.unlocked, true);
-    assert.equal(r.entry, true);
+    for (const code of ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','KeyB','KeyA']) {
+      await key(code); await key(code, 'keyUp');
+    }
+    assert.equal(await evalJS(`EchoDodge.observer.unlocked`), true);
+    assert.equal(await evalJS(`!document.getElementById('btn-observer').classList.contains('hidden')`), true);
     return true;
   });
 
-  await check('简单版开始 → 打字机对话 → 命令菜单', async () => {
+  await check('直接开打：进入即 playing，无对话/命令打断', async () => {
     await evalJS(`EchoDodge.setDifficulty('easy'); document.getElementById('btn-start').click()`);
-    await sleep(200);
-    let st = await evalJS(`({ screen: EchoDodge.screen, state: EchoDodge.engine.state, text: document.getElementById('dialogue-text').textContent })`);
-    assert.equal(st.screen, 'battle');
-    assert.equal(st.state, 'dialogue');
-    assert.ok(st.text.startsWith('*'), '对话应以 * 开头');
-    const done = await evalJS(`(() => { for(let i=0;i<30;i++){ if(EchoDodge.engine.state==='command') break; EchoDodge.engine.skipDialogue(); } return EchoDodge.engine.state; })()`);
-    assert.equal(done, 'command');
-    await sleep(120);
-    assert.equal(await evalJS(`document.querySelectorAll('.cmd-btn').length`), 4);
+    await sleep(700);
+    const r = await evalJS(`(() => ({
+      screen: EchoDodge.screen, state: EchoDodge.engine.state,
+      time: EchoDodge.engine.time, attack: EchoDodge.engine.attack.def.name,
+      attackText: document.getElementById('attack-name').textContent,
+      timeText: document.getElementById('time-tag').textContent,
+      hp: EchoDodge.engine.player.hp,
+    }))()`);
+    assert.equal(r.screen, 'battle');
+    assert.equal(r.state, 'playing');
+    assert.ok(r.time > 0.3);
+    assert.equal(r.attackText, r.attack);
+    assert.equal(r.hp, 30);
     return true;
   });
 
-  await check('选择「承受」进入弹幕战斗并渲染 Canvas', async () => {
-    await evalJS(`document.querySelector('.cmd-btn[data-act="endure"]').click()`);
-    await sleep(500);
+  await check('主动技能：冲刺与回响爆发生效并进入冷却', async () => {
     const r = await evalJS(`(() => {
-      const e = EchoDodge.engine, c = document.getElementById('arena-canvas');
-      return { state: e.state, round: e.round, bullets: e.bullets.length, w: c.width, h: c.height };
+      const e = EchoDodge.engine;
+      e.bullets.length = 0;
+      const okDash = e.dash({ x: 1, y: 0 });
+      const okBurst = e.burst();
+      return { okDash, okBurst, dashCd: e.player.dashCd, burstCd: e.player.burstCd, dashes: e.stats.dashes, bursts: e.stats.bursts };
     })()`);
-    assert.equal(r.state, 'attack');
-    assert.ok(r.w > 0 && r.h > 0);
+    assert.equal(r.okDash, true);
+    assert.equal(r.okBurst, true);
+    assert.ok(r.dashCd > 0 && r.burstCd > 0);
+    assert.equal(r.dashes, 1);
+    assert.equal(r.bursts, 1);
     return true;
   });
 
@@ -166,63 +166,60 @@ try {
       hero: !!document.getElementById('obs-main-auto'),
       presets: document.querySelectorAll('.obs-preset').length,
       advancedClosed: !document.getElementById('obs-advanced').open,
+      noCommandText: !document.body.textContent.includes('认输'),
     }))()`);
     assert.equal(r.open, true);
     assert.equal(r.hero, true);
     assert.equal(r.presets, 4);
     assert.equal(r.advancedClosed, true);
+    assert.equal(r.noCommandText, true);
     return true;
   });
 
-  await check('开启自动躲避 AI → 命令界面可见并高亮「✦ AI」选择', async () => {
+  await check('开启自动躲避 AI → 轨迹可视化、遥测、自动技能与辅助标记', async () => {
     await evalJS(`document.getElementById('obs-main-auto').click(); document.getElementById('btn-observer-close').click()`);
-    await evalJS(`(() => {
-      const e = EchoDodge.engine;
-      e.bullets.length = 0; e.hazards.length = 0;
-      e.attack.t = e.attack.dur + 1;
-      e.step(1/60, { x: 0, y: 0 });
-      e.drainEvents();
-    })()`);
-    await sleep(180);
-    const r = await evalJS(`(() => ({
-      state: EchoDodge.engine.state,
-      aiCards: document.querySelectorAll('.cmd-btn.ai-pick').length,
-      badge: !document.getElementById('auto-choice-badge').classList.contains('hidden'),
-      preview: EchoDodge.observer.previewCommand(EchoDodge.engine),
-    }))()`);
-    assert.equal(r.state, 'command');
-    assert.equal(r.aiCards, 1, '应高亮 AI 要选的命令');
-    assert.equal(r.badge, true);
-    await screenshot('shot-bonus-ai-pick.jpg');
-    await sleep(1250);
-    assert.equal(await evalJS(`EchoDodge.engine.state`), 'attack', '倒计时后应自动确认并进入战斗');
-    return true;
-  });
-
-  await check('自动躲避实战 + AI 轨迹可视化 + 战场指令', async () => {
     await evalJS(`(() => {
       EchoDodge.observer.setFlag('pathViz', true);
       EchoDodge.observer.setFlag('safeViz', true);
       EchoDodge.observer.setFlag('telemetry', true);
       EchoDodge.observer.syncEngine(EchoDodge.engine, 0);
-      EchoDodge.stepManual(1.2);
+      EchoDodge.stepManual(3);
     })()`);
     const r = await evalJS(`(() => ({
       assisted: EchoDodge.engine.assisted,
       telemetry: !document.getElementById('telemetry-panel').classList.contains('hidden'),
       plan: !!EchoDodge.observer.lastPlan,
-      bullets: EchoDodge.engine.bullets.length,
+      assistTag: !document.getElementById('assist-tag').classList.contains('hidden'),
+      time: EchoDodge.engine.time,
     }))()`);
     assert.equal(r.assisted, true);
     assert.equal(r.telemetry, true);
     assert.equal(r.plan, true);
-    await screenshot('shot-bonus-battle.jpg');
-    await evalJS(`EchoDodge.observer.cheatAction(EchoDodge.engine, 'clearBullets')`);
-    assert.equal(await evalJS(`EchoDodge.engine.bullets.length`), 0);
+    assert.equal(r.assistTag, true);
+    assert.ok(r.time > 3);
+    const dbg = await evalJS(`(() => { const p=EchoDodge.engine.player; return { x:p.x, y:p.y }; })()`);
+    assert.ok(dbg.x > 0 && dbg.x < 360 && dbg.y > 0 && dbg.y < 216, '心形应在战斗框内');
+    await screenshot('shot-bonus-2-battle.jpg');
     return true;
   });
 
-  await check('预设与最高难度切换无异常', async () => {
+  await check('战场指令：清空弹幕、切换心形、召唤审判终章', async () => {
+    const r = await evalJS(`(() => {
+      const o = EchoDodge.observer, e = EchoDodge.engine;
+      o.cheatAction(e, 'clearBullets');
+      const cleared = e.bullets.length;
+      o.cheatAction(e, 'switchHeart');
+      const heart = e.player.mode;
+      o.cheatAction(e, 'summonFinal');
+      return { cleared, heart, attack: e.attack.def.id };
+    })()`);
+    assert.equal(r.cleared, 0);
+    assert.equal(r.heart, 'blue');
+    assert.equal(r.attack, 'finalJudgement');
+    return true;
+  });
+
+  await check('预设与审判级切换、桌面视口、控制台 0 错误', async () => {
     await evalJS(`EchoDodge.toggleObserverPanel(true)`);
     await evalJS(`document.querySelector('.obs-preset[data-preset="practice"]').click()`);
     assert.equal(await evalJS(`EchoDodge.observer.flags.pathViz`), true);
@@ -231,10 +228,7 @@ try {
     await evalJS(`document.getElementById('btn-observer-close').click()`);
     await evalJS(`EchoDodge.startRun({ diff: 'judgement' })`);
     assert.equal(await evalJS(`EchoDodge.engine.diff.id`), 'judgement');
-    return true;
-  });
-
-  await check('桌面视口与控制台 0 错误', async () => {
+    assert.equal(await evalJS(`EchoDodge.engine.player.hp`), 8);
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await sleep(200);
     assert.equal(await evalJS(`document.documentElement.scrollWidth <= window.innerWidth + 2`), true);

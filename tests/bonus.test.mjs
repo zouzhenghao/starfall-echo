@@ -1,7 +1,7 @@
-// 回响审判 · 躲避球 —— 逻辑单测
+// 回响审判 · 躲避球 2.0 —— 逻辑单测
 import assert from 'node:assert/strict';
-import { VERSION, DIFFICULTIES, DIFFICULTY_MAP, BOSSES, BOSS_MAP, ACTS, ACHIEVEMENTS, OBSERVER_PRESETS } from '../bonus/data.js';
-import { ATTACKS, ATTACK_MAP, spawnBall, spawnHazard } from '../bonus/patterns.js';
+import { VERSION, DIFFICULTIES, DIFFICULTY_MAP, HEART_MODES, SKILLS, ACHIEVEMENTS, OBSERVER_PRESETS } from '../bonus/data.js';
+import { ATTACKS, ATTACK_MAP, PRIMITIVES, composeAttack, spawnBall, spawnHazard, hazardHit } from '../bonus/patterns.js';
 import { DodgeEngine, stepSoulMotion, stepBullet, bulletHits } from '../bonus/engine.js';
 import { ObserverProtocol } from '../bonus/cheats.js';
 
@@ -12,138 +12,135 @@ function test(name, fn) {
 }
 const advance = (e, sec, input = {}) => { for (let i = 0; i < sec * 60; i++) e.step(1 / 60, input); };
 
-console.log('=== 回响审判 · 躲避球逻辑单测 ===');
+console.log('=== 回响审判 · 躲避球 2.0 逻辑单测 ===');
 
-test('数据表完整且引用有效', () => {
-  assert.equal(VERSION, '1.0.0');
+test('数据表与招式库规模', () => {
+  assert.equal(VERSION, '2.0.0');
   assert.equal(DIFFICULTIES.length, 4);
-  assert.equal(BOSSES.length, 3);
-  assert.equal(ACTS.length, 4);
-  assert.ok(ATTACKS.length >= 20);
-  for (const b of BOSSES) for (const id of b.attacks) assert.ok(ATTACK_MAP[id], `${b.id} 引用了不存在的招式 ${id}`);
-  for (const p of Object.values(OBSERVER_PRESETS)) assert.ok(p.name && p.desc);
-  assert.ok(ACHIEVEMENTS.length >= 6);
+  assert.equal(Object.keys(HEART_MODES).length, 3);
+  assert.equal(Object.keys(SKILLS).length, 2);
+  assert.ok(Object.keys(PRIMITIVES).length >= 35, '原语应 >= 35');
+  assert.ok(ATTACKS.length >= 50, '具名招式应 >= 50');
+  assert.ok(ACHIEVEMENTS.length >= 8);
+  for (const a of ATTACKS) for (const [p] of a.parts) assert.ok(PRIMITIVES[p], `招式 ${a.id} 引用了未知原语 ${p}`);
 });
 
-test('难度曲线：简单明显友好，审判级明显更难', () => {
-  const easy = DIFFICULTY_MAP.easy, hard = DIFFICULTY_MAP.judgement;
-  assert.ok(easy.bulletSpeed < hard.bulletSpeed);
-  assert.ok(easy.density < hard.density);
-  assert.ok(easy.hitbox < hard.hitbox);
-  assert.ok(easy.hp > hard.hp);
-  assert.equal(easy.hint, true);
-  assert.equal(hard.mindRead, true);
+test('难度曲线：简单友好、审判级极难', () => {
+  const e = DIFFICULTY_MAP.easy, j = DIFFICULTY_MAP.judgement;
+  assert.ok(e.bulletSpeed < j.bulletSpeed && e.density < j.density && e.hp > j.hp);
+  assert.ok(e.hitbox < j.hitbox && e.ramp < j.ramp && e.hp >= 30 && j.hp <= 8);
+  assert.equal(e.hint, true);
+  assert.equal(j.telegraph < e.telegraph, true);
 });
 
-test('对话 → 命令 → 攻击 → 回合结束流程', () => {
-  const e = new DodgeEngine({ difficulty: 'easy', seed: 7 });
-  assert.equal(e.state, 'dialogue');
-  for (let i = 0; i < 60 && e.state === 'dialogue'; i++) e.skipDialogue();
-  assert.equal(e.state, 'command');
-  assert.ok(e.chooseAct('endure'));
-  assert.equal(e.state, 'attack');
-  assert.ok(e.attack && ATTACK_MAP[e.attack.id]);
-  advance(e, 12, { x: 1, y: 0 });
-  assert.ok(e.round >= 1);
-  assert.ok(e.stats.rounds >= 1);
-});
-
-test('心形自由移动与边界约束', () => {
-  const s = { x: 180, y: 108, vx: 0, vy: 0, radius: 5.2, mode: 'red', onGround: false, jumps: 0 };
-  for (let i = 0; i < 60; i++) stepSoulMotion(s, { x: 1, y: -1 }, 1 / 60, {});
-  assert.ok(s.x > 180 && s.y < 108);
-  for (let i = 0; i < 300; i++) stepSoulMotion(s, { x: 1, y: 1 }, 1 / 60, {});
-  assert.ok(s.x <= 360 - 6 - s.radius + 0.01 && s.y <= 216 - 6 - s.radius + 0.01);
-});
-
-test('蓝心重力与跳跃落地', () => {
-  const s = { x: 180, y: 40, vx: 0, vy: 0, radius: 5.2, mode: 'blue', onGround: false, jumps: 1 };
-  stepSoulMotion(s, { x: 0, jump: true }, 1 / 60, {});
-  assert.ok(s.vy < 0, '起跳应向上');
-  advanceBlue(s);
-  assert.ok(s.onGround, '最终应落地');
-  assert.ok(s.y <= 216 - 9 - s.radius + 0.01);
-});
-function advanceBlue(s) { for (let i = 0; i < 180; i++) stepSoulMotion(s, {}, 1 / 60, {}); }
-
-test('弹幕推进：折墙反弹与重力弹跳', () => {
-  const p = { x: 180, y: 108 };
-  const wall = spawnBall(new DodgeEngine(), { x: 20, y: 100, vx: -120, vy: 0, kind: 'wall' });
-  for (let i = 0; i < 20; i++) stepBullet(wall, 1 / 60, p, DIFFICULTY_MAP.normal);
-  assert.ok(wall.vx > 0 && wall.bounces >= 1, '折墙球应反弹');
-  const bounce = spawnBall(new DodgeEngine(), { x: 100, y: 20, vx: 0, vy: 0, kind: 'bounce', data: { grav: 135 } });
-  for (let i = 0; i < 180; i++) stepBullet(bounce, 1 / 60, p, DIFFICULTY_MAP.normal);
-  assert.ok(bounce.bounces >= 1, '重力球应触底弹跳');
-});
-
-test('判定半径：简单版更小、心形判定小于视觉球', () => {
-  assert.ok(DodgeEngine.prototype.constructor);
-  const easy = new DodgeEngine({ difficulty: 'easy' });
-  const judge = new DodgeEngine({ difficulty: 'judgement' });
-  assert.ok(easy.player.hitRadius < judge.player.hitRadius);
-  assert.ok(easy.player.hitRadius < easy.player.radius);
-});
-
-test('反击命令可发射光弹并削减 Boss 耐力', () => {
-  const e = new DodgeEngine({ difficulty: 'easy', seed: 11 });
-  while (e.state === 'dialogue') e.skipDialogue();
-  e.commandSel = ACTS.findIndex(a => a.id === 'counter');
-  e.confirmCommand();
-  const hp0 = e.boss.hp;
-  assert.ok(e.triggerCounter());
-  assert.equal(e.shots.length, 1);
-  for (let i = 0; i < 60; i++) e.step(1 / 60, {});
-  assert.ok(e.stats.counterHits >= 1 && e.boss.hp < hp0);
-});
-
-test('护盾命令可手动格挡并扣 1 点生命作为代价', () => {
+test('进入即开打：无剧情、无对话、无命令状态', () => {
   const e = new DodgeEngine({ difficulty: 'normal', seed: 3 });
-  while (e.state === 'dialogue') e.skipDialogue();
-  const hp0 = e.player.hp;
-  e.commandSel = ACTS.findIndex(a => a.id === 'guard');
-  e.confirmCommand();
-  assert.equal(e.player.guardCharges, 1);
-  assert.equal(e.player.hp, hp0 - 1);
+  assert.equal(e.state, 'playing');
+  assert.ok(e.attack && e.attack.def.name);
+  assert.equal(e.player.hp, 20);
+  advance(e, 1, { x: 1, y: 0 });
+  assert.equal(e.state, 'playing');
+  assert.ok(e.time >= 0.9);
+});
+
+test('随时间升阶：速度、密度、连击倍率递增', () => {
+  const e = new DodgeEngine({ difficulty: 'normal', seed: 9 });
+  const s0 = e.speedNow, d0 = e.densityNow;
+  e.ob = new ObserverProtocol(); e.ob.flags.god = true;
+  advance(e, 50, {});
+  assert.ok(e.phase >= 2);
+  assert.ok(e.speedNow > s0 && e.densityNow > d0);
+  assert.ok(e.comboMult >= 1.25);
+  assert.ok(e.scoreNow > 0);
+});
+
+test('红心自由移动、蓝心重力跳跃、橙心移动免疫', () => {
+  const s = { x: 180, y: 108, vx: 0, vy: 0, radius: 5.2, mode: 'red', onGround: false, jumps: 0 };
+  for (let i = 0; i < 30; i++) stepSoulMotion(s, { x: 1, y: -1 }, 1 / 60, {});
+  assert.ok(s.x > 180 && s.y < 108);
+  s.mode = 'blue'; s.y = 40; s.vy = 0; s.jumps = 1;
+  stepSoulMotion(s, { x: 0, jump: true }, 1 / 60, { doubleJump: true });
+  assert.ok(s.vy < 0, '蓝心应起跳向上');
+  for (let i = 0; i < 180; i++) stepSoulMotion(s, {}, 1 / 60, { doubleJump: true });
+  assert.ok(s.onGround, '蓝心应落地');
+  const orange = spawnBall(new DodgeEngine(), { x: 100, y: 100, vx: 0, vy: 0, r: 6, kind: 'orange' });
+  const moving = { mode: 'orange', vx: 80, vy: 0 };
+  const still = { mode: 'orange', vx: 0, vy: 0 };
+  assert.equal(bulletHits(orange, 100, 100, 3, moving), false, '橙心移动应免疫橙球');
+  assert.equal(bulletHits(orange, 100, 100, 3, still), true, '橙心静止应被橙球命中');
+});
+
+test('主动技能：冲刺无敌位移、回响爆发清场、护盾格挡', () => {
+  const e = new DodgeEngine({ difficulty: 'normal', seed: 11 });
+  e.bullets.length = 0;
+  assert.ok(e.dash({ x: 1, y: 0 }));
+  assert.ok(e.player.dashTime > 0 && e.player.invuln > 0 && e.player.dashCd > 0);
+  advance(e, 0.2, { x: 1, y: 0 });
+  assert.ok(e.player.x > 180);
+  assert.equal(e.dash({ x: 1, y: 0 }), false, '冷却中不能重复冲刺');
+  for (let i = 0; i < 6; i++) spawnBall(e, { x: e.player.x + 20, y: e.player.y, vx: 0, vy: 0, r: 4 });
+  const cleared0 = e.stats.cleared;
+  assert.ok(e.burst());
+  assert.equal(e.bullets.length, 0);
+  assert.ok(e.stats.cleared - cleared0 >= 6);
+  e.player.guardCharges = 1;
   assert.ok(e.triggerGuard());
   assert.equal(e.player.guardCharges, 0);
-  assert.ok(e.player.invuln > 0);
+  assert.equal(e.stats.guards, 1);
 });
 
-test('受击触发 KR 侵蚀但不单独致死', () => {
-  const e = new DodgeEngine({ difficulty: 'judgement', seed: 5 });
-  while (e.state === 'dialogue') e.skipDialogue();
-  e.chooseAct('endure');
-  e.player.hp = 2;
-  spawnBall(e, { x: e.player.x, y: e.player.y, vx: 0, vy: 0, r: 6 });
-  e._updateBullets(1 / 60);
-  assert.equal(e.player.hp, 1);
-  assert.ok(e.player.kr > 0);
-  e.bullets.length = 0;
-  e.state = 'command';
-  advance(e, 4, {});
-  assert.ok(e.player.hp >= 1, 'KR 不应把最后 1 点血扣到 0');
-});
-
-test('全部 22 种招式均可实际发射弹幕或危险物', () => {
-  for (const a of ATTACKS) {
-    const obs = new ObserverProtocol();
-    obs.flags.god = true;
-    const e = new DodgeEngine({ difficulty: 'normal', seed: 99, observer: obs });
-    e.player.invuln = 999;
-    e.beginAttack(a.id);
-    advance(e, 4, {});
-    assert.ok(e.bullets.length + e.hazards.length > 0, `招式 ${a.id} 未产生任何弹幕/危险物`);
+test('拾取物：星尘、回血、护盾、充能', () => {
+  const e = new DodgeEngine({ difficulty: 'normal', seed: 5 });
+  e.player.hp = 10; e.player.dashCd = 2;
+  for (const [kind, y] of [['star', 108], ['heart', 109], ['shield', 110], ['energy', 111]]) {
+    e.pickups.push({ kind, x: e.player.x, y, r: 5.2, age: 0, life: 7 });
+    e._updatePickups(1 / 60);
   }
+  assert.equal(e.stats.stars, 1);
+  assert.equal(e.player.hp, 11);
+  assert.equal(e.player.guardCharges, 1);
+  assert.ok(e.player.dashCd < 2);
 });
 
-test('AI 预览命令与实际选择一致', () => {
-  const obs = new ObserverProtocol();
-  const e = new DodgeEngine({ difficulty: 'normal', seed: 12, observer: obs });
-  while (e.state === 'dialogue') e.skipDialogue();
-  const pick = obs.previewCommand(e);
-  assert.ok(ACTS.some(a => a.id === pick));
-  assert.ok(obs.autoCommand(e));
-  assert.equal(e.act, pick);
+test('场地机关：激光、地刺、传送门、引力场', () => {
+  const e = new DodgeEngine({ difficulty: 'normal', seed: 8 });
+  e.ob = new ObserverProtocol(); e.ob.flags.god = true;
+  const laser = spawnHazard(e, { kind: 'laser', axis: 'h', pos: e.player.y, warn: 0.1, active: 0.5, thickness: 8 });
+  assert.equal(hazardHit(laser, 100, e.player.y, 3), false, '预警期不判定伤害');
+  laser.t = 0.2;
+  assert.equal(hazardHit(laser, 100, e.player.y, 3), true);
+  const spike = spawnHazard(e, { kind: 'spike', side: 'bottom', warn: 0.1, active: 0.5, gapX: 180, gapW: 50 });
+  spike.t = 0.2;
+  assert.equal(hazardHit(spike, 180, 210, 3), false, '地刺缺口安全');
+  assert.equal(hazardHit(spike, 60, 210, 3), true);
+  e.hazards.length = 0;
+  e.player.x = 40; e.player.y = 40;
+  spawnHazard(e, { kind: 'portal', x: 40, y: 40, tx: 300, ty: 170, r: 15, warn: 0.1, active: 2, rawWarn: true });
+  advance(e, 0.25, {});
+  assert.ok(Math.hypot(e.player.x - 300, e.player.y - 170) < 3, '传送门应把心形送到出口');
+  assert.equal(e.stats.portals, 1);
+  e.hazards.length = 0;
+  e.player.x = 180; e.player.y = 108;
+  spawnHazard(e, { kind: 'gravity', x: 240, y: 108, r: 80, pull: 120, warn: 0.05, active: 2, rawWarn: true });
+  const x0 = e.player.x;
+  advance(e, 0.4, {});
+  assert.ok(e.player.x > x0, '引力场应拉向中心');
+});
+
+test('全部 51 种招式与随机组合招式均能实际发射弹幕或机关', () => {
+  for (const a of ATTACKS) {
+    const obs = new ObserverProtocol(); obs.flags.god = true;
+    const e = new DodgeEngine({ difficulty: 'normal', seed: 99, observer: obs });
+    e.attack = { def: a, t: 0, st: {}, parts: a.parts.map(([p, cfg]) => ({
+      fn: PRIMITIVES[p], cfg: cfg || {},
+    })) };
+    e.player.invuln = 999;
+    for (let i = 0; i < 60 * 2.5; i++) e.step(1 / 60, {});
+    assert.ok(e.bullets.length + e.hazards.length + e.pickups.length > 0, `招式 ${a.id} 未产生弹幕/机关`);
+  }
+  const e = new DodgeEngine({ difficulty: 'judgement', seed: 77 });
+  const combo = composeAttack(e, 4);
+  assert.ok(combo.parts.length >= 4 && combo.combo);
 });
 
 test('观测者预设、开关、指令与辅助标记', () => {
@@ -152,28 +149,27 @@ test('观测者预设、开关、指令与辅助标记', () => {
   obs.unlock();
   assert.ok(obs.applyPreset('practice').includes('背板练习'));
   assert.equal(obs.flags.autoPilot, true);
-  assert.equal(obs.flags.pathViz, true);
   obs.syncEngine(e, 0);
   assert.equal(e.assisted, true);
   assert.ok(e.assistFlags.includes('autoPilot'));
-  while (e.state === 'dialogue') e.skipDialogue();
-  e.chooseAct('endure');
   spawnBall(e, { x: 180, y: 108, vx: 20, vy: 20, r: 6, life: 9 });
   assert.ok(obs.cheatAction(e, 'clearBullets').includes('清空'));
   assert.equal(e.bullets.length, 0);
   assert.ok(obs.cheatAction(e, 'heal').includes('生命'));
   assert.equal(e.player.hp, e.player.maxHp);
+  assert.ok(obs.cheatAction(e, 'switchHeart').includes('切换'));
+  assert.ok(obs.cheatAction(e, 'summonFinal').includes('审判终章'));
+  assert.equal(e.attack.def.id, 'finalJudgement');
   obs.applyPreset('reset');
   assert.equal(obs.flags.autoPilot, false);
+  for (const p of Object.values(OBSERVER_PRESETS)) assert.ok(p.name && p.desc);
 });
 
 test('相同种子与输入完全确定性', () => {
   const run = () => {
     const e = new DodgeEngine({ difficulty: 'normal', seed: 4242 });
-    while (e.state === 'dialogue') e.skipDialogue();
-    e.chooseAct('endure');
     advance(e, 8, { x: 0.6, y: -0.4 });
-    return { round: e.round, hits: e.stats.hits, bullets: e.bullets.length, x: e.player.x.toFixed(3), hp: e.player.hp };
+    return { phase: e.phase, hits: e.stats.hits, bullets: e.bullets.length, x: e.player.x.toFixed(3), score: e.scoreNow };
   };
   assert.deepEqual(run(), run());
 });
