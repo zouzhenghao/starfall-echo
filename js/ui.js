@@ -176,26 +176,29 @@ export class UI {
     bind('set-vibrate', 'vibrate', el => el.checked);
   }
 
-  renderChoices(choices, onPick, rerolls, onReroll, boonMode = false, meta = null) {
-    $('levelup-tag').textContent = meta ? meta.tag : boonMode ? 'STAR BOON' : 'LV UP';
+  renderChoices(choices, onPick, rerolls, onReroll, boonMode = false, meta = null, aiPick = -1) {
+    const auto = aiPick >= 0;
+    $('levelup-tag').textContent = auto ? '✦ AI 自动选择' : meta ? meta.tag : boonMode ? 'STAR BOON' : 'LV UP';
     $('levelup-title').textContent = meta ? meta.title : boonMode ? '星环祝福' : '共鸣升阶';
-    $('levelup-desc').textContent = meta ? meta.desc : boonMode ? '星王陨落，选定一道永久赐福' : '选择一项强化，让回响更响亮';
-    $('btn-reroll').classList.toggle('hidden', boonMode || !!meta);
+    $('levelup-desc').textContent = (meta ? meta.desc : boonMode ? '星王陨落，选定一道永久赐福' : '选择一项强化，让回响更响亮')
+      + (auto ? ' · AI 正在自动确认…' : '');
+    $('btn-reroll').classList.toggle('hidden', boonMode || !!meta || auto);
     const wrap = $('upgrade-cards');
     wrap.innerHTML = choices.map((c, i) => {
       const r = RARITY[c.rarity] || RARITY.common;
       const tag = meta ? '抉择' : c.type === 'evolve' ? '进化' : c.type === 'relic' ? '遗物' : c.isNew ? '新武器' : '升阶';
       const lvl = meta ? (c.dustCost ? `需要 ✦ ${c.dustCost}` : '收益与代价并存') : boonMode ? '星环赐福 · 永久生效' : c.type === 'evolve' ? 'EVOLVE' : `Lv.${c.level} → ${c.level + 1}`;
       const disabled = !!c.disabled || (c.dustCost !== undefined && meta?.dust !== undefined && c.dustCost > meta.dust);
-      return `<button class="up-card ${r.cls}" data-pick="${i}" ${disabled ? 'disabled' : ''}>
+      return `<button class="up-card ${r.cls}${i === aiPick ? ' ai-pick' : ''}" data-pick="${i}" ${disabled ? 'disabled' : ''}>
         <div class="up-icon">${c.icon}</div>
         <div class="up-body">
           <div class="up-title">${esc(c.name)}
             ${meta ? '' : `<span class="tag ${r.cls}">${r.name}</span>`}
             <span class="tag">${tag}</span>
+            ${i === aiPick ? '<span class="tag ai-pick-tag">✦ AI 选择</span>' : ''}
           </div>
           <div class="up-desc">${esc(c.desc)}</div>
-          <div class="card-meta">${lvl}${!meta && c.type === 'weapon' ? ` / 上限 ${c.maxLevel}` : ''} · 按 ${i + 1} 选择</div>
+          <div class="card-meta">${lvl}${!meta && c.type === 'weapon' ? ` / 上限 ${c.maxLevel}` : ''} · ${auto ? (i === aiPick ? '即将自动选择' : '可手动抢选') : `按 ${i + 1} 选择`}</div>
         </div>
       </button>`;
     }).join('');
@@ -206,16 +209,17 @@ export class UI {
     rr.onclick = onReroll;
   }
 
-  renderShop(engine, onBuy, onSkip) {
+  renderShop(engine, onBuy, onSkip, aiPick = -1) {
     $('shop-dust').textContent = engine.stats.dust;
+    const auto = aiPick >= 0;
     $('shop-cards').innerHTML = engine.shopChoices.map((o, i) => {
       const afford = engine.stats.dust >= o.price;
-      return `<button class="up-card rare" data-buy="${i}" ${afford ? '' : 'disabled'}>
+      return `<button class="up-card rare${i === aiPick ? ' ai-pick' : ''}" data-buy="${i}" ${afford ? '' : 'disabled'}>
         <div class="up-icon">${o.icon}</div>
         <div class="up-body">
-          <div class="up-title">${esc(o.name)} <span class="tag legend">✦ ${o.price}</span></div>
+          <div class="up-title">${esc(o.name)} <span class="tag legend">✦ ${o.price}</span>${i === aiPick ? '<span class="tag ai-pick-tag">✦ AI 选择</span>' : ''}</div>
           <div class="up-desc">${esc(o.desc)}</div>
-          <div class="card-meta">按 ${i + 1} 购买${afford ? '' : ' · 星尘不足'}</div>
+          <div class="card-meta">${auto ? (i === aiPick ? 'AI 即将自动购买' : '按 1/2/3 可手动抢购') : `按 ${i + 1} 购买`}${afford ? '' : ' · 星尘不足'}</div>
         </div>
       </button>`;
     }).join('');

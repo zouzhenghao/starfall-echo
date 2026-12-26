@@ -337,6 +337,15 @@ b { font-weight: 700; }
 .up-card.legend { border-color: rgba(255,203,107,.7); background: rgba(48, 34, 22, .65); }
 .up-icon { width: 46px; height: 46px; flex: none; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 24px; background: rgba(94,231,255,.1); }
 .up-card.legend .up-icon { background: rgba(255,203,107,.18); }
+.up-card:disabled { opacity: .45; cursor: not-allowed; }
+.up-card.ai-pick {
+  border-color: var(--cyan);
+  background: linear-gradient(110deg, rgba(22, 68, 96, .92), rgba(18, 24, 52, .92));
+  box-shadow: 0 0 22px rgba(94, 231, 255, .34), inset 0 0 12px rgba(94, 231, 255, .12);
+  animation: aiPickPulse 1.1s ease-in-out infinite;
+}
+@keyframes aiPickPulse { 50% { box-shadow: 0 0 32px rgba(94, 231, 255, .56), inset 0 0 16px rgba(94, 231, 255, .18); } }
+.tag.ai-pick-tag { background: rgba(94, 231, 255, .22); border-color: var(--cyan); color: #d8fbff; font-weight: 800; }
 .up-body { flex: 1; min-width: 0; }
 .up-title { font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .up-desc { font-size: 11.5px; color: var(--muted); margin-top: 4px; line-height: 1.5; }

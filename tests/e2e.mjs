@@ -322,7 +322,7 @@ try {
     const obsShot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 78 });
     fs.writeFileSync(path.join(ROOT, 'tests', 'shot-observer.jpg'), Buffer.from(obsShot.data, 'base64'));
     await evalJS(`document.getElementById('btn-observer-close').click()`);
-    await evalJS(`Starfall.stepManual(6, {})`);
+    await evalJS(`Starfall.stepManual(6, {}); Starfall.tickAutoPick(2)`);
     const r = await evalJS(`(() => {
       const e = Starfall.engine;
       return {
@@ -474,24 +474,55 @@ try {
     return true;
   });
 
-  await check('自动游玩遇商船与奇遇不卡面板', async () => {
+  await check('自动游玩展示升级/奇遇/商船面板并高亮 AI 选择', async () => {
     await evalJS(`Starfall.observer.unlock(); Starfall.observer.setAutoPilot(true); Starfall.startRun('main','ranger')`);
     await sleep(80);
-    const r = await evalJS(`(() => {
+    const lv = await evalJS(`(() => {
       const e = Starfall.engine;
-      e.stats.dust = 300;
-      e.openShop();
+      e.pendingLevels = 1; e.choices = e.rollChoices(); e.state = 'levelup';
+      e.emit('levelup', { level: e.player.level, choices: e.choices });
       Starfall.consumeEvents();
-      const shopState = e.state;
-      const shopHidden = document.getElementById('overlay-shop').classList.contains('hidden');
+      return {
+        state: e.state,
+        visible: !document.getElementById('overlay-levelup').classList.contains('hidden'),
+        tag: document.getElementById('levelup-tag').textContent,
+        aiCards: document.querySelectorAll('#upgrade-cards .up-card.ai-pick').length,
+        aiIdx: Starfall.observer.previewChoice(e),
+      };
+    })()`);
+    assert.equal(lv.state, 'levelup', '升级界面应显示给用户');
+    assert.equal(lv.visible, true);
+    assert.ok(lv.tag.includes('AI'));
+    assert.equal(lv.aiCards, 1, '应高亮 AI 选中的卡片');
+    assert.ok(lv.aiIdx >= 0 && lv.aiIdx < 3);
+    const aiShot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 80 });
+    fs.writeFileSync(path.join(ROOT, 'tests', 'shot-ai-pick.jpg'), Buffer.from(aiShot.data, 'base64'));
+    const done = await evalJS(`(() => {
+      Starfall.tickAutoPick(2);
+      return { state: Starfall.engine.state, picks: Starfall.observer.autoPicks, hidden: document.getElementById('overlay-levelup').classList.contains('hidden') };
+    })()`);
+    assert.equal(done.state, 'playing', '展示结束后 AI 应自动确认');
+    assert.equal(done.hidden, true);
+    assert.ok(done.picks >= 1);
+    const ev = await evalJS(`(() => {
+      const e = Starfall.engine;
       e._triggerEventChoice();
       Starfall.consumeEvents();
-      return { shopState, shopHidden, eventState: e.state, picks: e.stats.eventChoices };
+      return { state: e.state, aiCards: document.querySelectorAll('#upgrade-cards .up-card.ai-pick').length };
     })()`);
-    assert.equal(r.shopState, 'playing', '自动游玩不应卡在商船');
-    assert.equal(r.shopHidden, true);
-    assert.equal(r.eventState, 'playing', '自动游玩不应卡在奇遇面板');
-    assert.equal(r.picks, 1);
+    assert.equal(ev.state, 'eventChoice');
+    assert.equal(ev.aiCards, 1);
+    await evalJS(`Starfall.tickAutoPick(2)`);
+    assert.equal(await evalJS(`Starfall.engine.state`), 'playing');
+    const shop = await evalJS(`(() => {
+      const e = Starfall.engine; e.stats.dust = 300; e.openShop(); Starfall.consumeEvents();
+      return { state: e.state, visible: !document.getElementById('overlay-shop').classList.contains('hidden'), aiCards: document.querySelectorAll('#shop-cards .up-card.ai-pick').length };
+    })()`);
+    assert.equal(shop.state, 'shop');
+    assert.equal(shop.visible, true);
+    assert.equal(shop.aiCards, 1);
+    await evalJS(`Starfall.tickAutoPick(2)`);
+    assert.equal(await evalJS(`Starfall.engine.state`), 'playing');
     await evalJS(`Starfall.observer.disable(); Starfall.go('title')`);
     return true;
   });

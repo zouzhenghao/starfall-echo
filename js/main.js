@@ -41,6 +41,8 @@ let lastTs = 0;
 let acc = 0;
 let running = false;
 let lastHudUpdate = 0;
+let autoPickTimer = 0; // 自动游玩选卡界面展示倒计时（让玩家看清 AI 的选择）
+const AUTO_PICK_DELAY = 1.25;
 
 // ---------- 屏幕导航 ----------
 function refreshChars() {
@@ -57,6 +59,7 @@ document.querySelectorAll('#diff-pills button').forEach(b => b.addEventListener(
 
 function go(name) {
   observerPanelOpen = false;
+  autoPickTimer = 0;
   ui.hideAllOverlays();
   input.setEnabled(name === 'game');
   if (name !== 'game') { engine = null; running = false; sound.stopBgm(); }
@@ -305,7 +308,7 @@ function startRun(mode = currentMode, charId = selectedChar) {
   ui.clearTransient();
   renderer.camX = 0; renderer.camY = 0;
   speed = observer.unlocked ? observer.flags.speed : (store.get().settings.speed || 1);
-  paused = false; acc = 0; running = true;
+  paused = false; acc = 0; running = true; autoPickTimer = 0;
   input.reset();
   ui.hideAllOverlays();
   ui.showScreen('game');
@@ -416,6 +419,7 @@ input.onAction(k => {
 function buyShop(idx) {
   if (!engine || engine.state !== 'shop') return;
   if (engine.buyShop(idx)) {
+    autoPickTimer = 0;
     sound.play('dust');
     ui.showOverlay('overlay-shop', false);
     ui._lastBuildKey = null; ui._lastSynKey = null;
@@ -425,6 +429,7 @@ function buyShop(idx) {
 }
 function closeShop() {
   if (!engine || engine.state !== 'shop') return;
+  autoPickTimer = 0;
   engine.closeShop();
   ui.showOverlay('overlay-shop', false);
   input.setEnabled(true);
@@ -437,6 +442,7 @@ function pickChoice(idx) {
     : engine.state === 'boon' ? engine.applyBoon(idx)
     : engine.state === 'eventChoice' ? engine.applyEventChoice(idx) : false;
   if (ok) {
+    autoPickTimer = 0;
     sound.play('select');
     ui.showOverlay('overlay-levelup', false);
     ui._lastBuildKey = null; ui._lastSynKey = null;
@@ -450,20 +456,43 @@ function doReroll() {
     renderLevelUp();
   } else ui.toast('重抽次数已用完');
 }
-function renderLevelUp() {
+function renderLevelUp(aiPick = -1) {
   const boon = engine.state === 'boon';
-  ui.renderChoices(boon ? engine.boonChoices : engine.choices, pickChoice, engine.rerolls, doReroll, boon);
+  ui.renderChoices(boon ? engine.boonChoices : engine.choices, pickChoice, engine.rerolls, doReroll, boon, null, aiPick);
   ui.showOverlay('overlay-levelup', true);
   input.setEnabled(false);
   input.reset();
 }
-function renderEventChoice(ev) {
+function renderEventChoice(ev, aiPick = -1) {
   ui.renderChoices(engine.eventChoices, pickChoice, 0, null, false, {
     tag: '星域奇遇', title: ev.name, desc: ev.desc, dust: engine.stats.dust,
-  });
+  }, aiPick);
   ui.showOverlay('overlay-levelup', true);
   input.setEnabled(false);
   input.reset();
+}
+
+// 自动游玩时照常弹出选择面板，高亮 AI 打算选的卡，稍后自动确认
+function beginAutoPickPanel(kind, ev = null) {
+  if (!engine) return;
+  const aiPick = observer.previewChoice(engine);
+  if (kind === 'shop') ui.renderShop(engine, buyShop, closeShop, aiPick);
+  else if (kind === 'eventChoice' && ev) renderEventChoice(ev, aiPick);
+  else renderLevelUp(aiPick);
+  autoPickTimer = AUTO_PICK_DELAY;
+}
+function tickAutoPick(dt) {
+  if (autoPickTimer <= 0 || !engine || paused || observerPanelOpen) return;
+  if (!observer.flags.autoPilot) { autoPickTimer = 0; return; }
+  autoPickTimer -= dt;
+  if (autoPickTimer > 0) return;
+  autoPickTimer = 0;
+  if (!['levelup', 'boon', 'eventChoice', 'shop'].includes(engine.state)) return;
+  observer.autoChoose(engine);
+  ui.showOverlay('overlay-levelup', false);
+  ui.showOverlay('overlay-shop', false);
+  ui._lastBuildKey = null; ui._lastSynKey = null;
+  input.setEnabled(true);
 }
 
 // ---------- 成就与结算 ----------
@@ -561,31 +590,21 @@ function consumeEvents() {
       case 'dodge': sound.play('dodge'); break;
       case 'hurt': sound.play('hurt'); vibrate(35); break;
       case 'levelup':
-        if (observer.flags.autoPilot && observer.autoChoose(engine)) {
-          sound.play('select');
-          ui._lastBuildKey = null; ui._lastSynKey = null;
-          break;
-        }
         sound.play('levelup');
+        if (observer.flags.autoPilot) { beginAutoPickPanel('levelup'); break; }
         renderLevelUp();
         break;
       case 'boon':
-        if (observer.flags.autoPilot && observer.autoChoose(engine)) {
-          sound.play('select');
-          break;
-        }
         sound.play('levelup');
+        if (observer.flags.autoPilot) { beginAutoPickPanel('boon'); break; }
         renderLevelUp();
         break;
       case 'boonPick':
         ui.toast(`♛ 星环祝福：${ev.name}`, 2200);
         break;
       case 'eventChoice':
-        if (observer.flags.autoPilot && observer.autoChoose(engine)) {
-          sound.play('select');
-          break;
-        }
         sound.play('event');
+        if (observer.flags.autoPilot) { beginAutoPickPanel('eventChoice', ev.event); break; }
         renderEventChoice(ev.event);
         break;
       case 'eventPicked':
@@ -611,11 +630,7 @@ function consumeEvents() {
         ui.toast('⚖ 星环商船抵达，拾取紫色信标进行交易', 2600);
         break;
       case 'shop':
-        if (observer.flags.autoPilot) {
-          observer.autoShop(engine);
-          ui._lastBuildKey = null; ui._lastSynKey = null;
-          break;
-        }
+        if (observer.flags.autoPilot) { beginAutoPickPanel('shop'); break; }
         sound.play('event');
         ui.renderShop(engine, buyShop, closeShop);
         input.setEnabled(false);
@@ -712,6 +727,7 @@ function frame(ts) {
   if (!engine || !running) return;
   renderer.updateFps(dt);
   ui.fps = renderer.fpsAvg;
+  tickAutoPick(dt);
   if (engine.hitStop > 0) {
     engine.hitStop = Math.max(0, engine.hitStop - dt);
   } else if (!paused && !observerPanelOpen && engine.state === 'playing') {
@@ -760,33 +776,37 @@ window.Starfall = {
   triggerUltimate,
   setSpeed: s => { speed = s; },
   consumeEvents,
+  tickAutoPick,
+  beginAutoPickPanel,
   stepManual: (seconds, vec = { x: 0, y: 0 }) => {
     if (!engine) return;
     for (let i = 0; i < seconds * 60; i++) {
-      if (engine.state === 'levelup' || engine.state === 'boon' || engine.state === 'eventChoice') {
+      tickAutoPick(1 / 60);
+      if (autoPickTimer > 0) continue;
+      if (['levelup', 'boon', 'eventChoice', 'shop'].includes(engine.state)) {
         engine.drainEvents();
-        if (observer.flags.autoPilot) observer.autoChoose(engine);
-        else if (engine.state === 'levelup') engine.applyChoice(0);
+        if (observer.flags.autoPilot) { beginAutoPickPanel(engine.state); continue; }
+        if (engine.state === 'levelup') engine.applyChoice(0);
         else if (engine.state === 'boon') engine.applyBoon(0);
-        else engine.applyEventChoice(0);
+        else if (engine.state === 'eventChoice') engine.applyEventChoice(0);
+        else engine.closeShop();
       }
       if (engine.state !== 'playing') break;
       observer.syncEngine(engine, 1 / 60);
       const auto = observer.flags.autoPilot ? observer.autoInput(engine, 1 / 60) : null;
       engine.step(1 / 60, auto || { ...vec, dodge: input.consumeDodge() });
-      // 自动化推进时自动选择升级/祝福/奇遇/商船，避免弹层阻塞；其余事件照常交给 UI/音效
+      // 自动游玩时弹出选择面板展示 AI 的选择，倒计时结束后自动确认；其余事件照常交给 UI/音效
       const evs = engine.drainEvents();
-      const choiceEv = evs.find(e => e.type === 'levelup' || e.type === 'boon' || e.type === 'eventChoice' || e.type === 'shop');
-      if (choiceEv) {
-        if (observer.flags.autoPilot) observer.autoChoose(engine);
-        else if (choiceEv.type === 'levelup') engine.applyChoice(0);
+      const choiceEv = evs.find(e => ['levelup', 'boon', 'eventChoice', 'shop'].includes(e.type));
+      if (choiceEv && observer.flags.autoPilot) {
+        beginAutoPickPanel(choiceEv.type === 'shop' ? 'shop' : choiceEv.type, choiceEv.event);
+      } else if (choiceEv) {
+        if (choiceEv.type === 'levelup') engine.applyChoice(0);
         else if (choiceEv.type === 'boon') engine.applyBoon(0);
         else if (choiceEv.type === 'eventChoice') engine.applyEventChoice(0);
         else engine.closeShop();
-        engine.events.push(...evs.filter(e => e.type !== 'levelup' && e.type !== 'boon' && e.type !== 'eventChoice'));
-      } else {
-        engine.events.push(...evs);
       }
+      engine.events.push(...evs.filter(e => !['levelup', 'boon', 'eventChoice', 'shop'].includes(e.type)));
     }
     consumeEvents();
   },

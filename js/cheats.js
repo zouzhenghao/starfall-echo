@@ -183,14 +183,7 @@ export class ObserverProtocol {
   // 自动游玩遇到星环商船时自行挑选性价比最高的一项并离场，避免托管卡在商店
   autoShop(engine) {
     if (!engine || engine.state !== 'shop' || !engine.shopChoices.length) return false;
-    const priority = { buy_evolve: 100, buy_heal: engine.player.hp < engine.player.maxHp * 0.6 ? 95 : 40, buy_relic_epic: 82, buy_relic_rare: 70, buy_weapon: 65, buy_reroll: 35 };
-    let best = -1, bestScore = -Infinity;
-    for (let i = 0; i < engine.shopChoices.length; i++) {
-      const o = engine.shopChoices[i];
-      if (engine.stats.dust < o.price) continue;
-      const score = (priority[o.id] || 50) - o.price * 0.18;
-      if (score > bestScore) { bestScore = score; best = i; }
-    }
+    const best = this.previewChoice(engine);
     if (best >= 0) engine.buyShop(best);
     if (engine.state === 'shop') engine.closeShop();
     engine.markAssist('autoShop');
@@ -228,27 +221,36 @@ export class ObserverProtocol {
     if (this.flags.telemetry) engine.markAssist('telemetry');
   }
 
-  // 构筑感知选卡：进化 > 可凑连携 > 进化材料遗物 > 新武器 > 稀有度
-  autoChoose(engine) {
-    if (!engine) return false;
-    if (engine.state === 'shop') return this.autoShop(engine);
+  // 返回 AI 在当前面板准备选择的序号（-1 表示跳过），供界面提前高亮展示
+  previewChoice(engine) {
+    if (!engine) return -1;
+    if (engine.state === 'shop') {
+      const priority = { buy_evolve: 100, buy_heal: engine.player.hp < engine.player.maxHp * 0.6 ? 95 : 40, buy_relic_epic: 82, buy_relic_rare: 70, buy_weapon: 65, buy_reroll: 35 };
+      let best = -1, bestScore = -Infinity;
+      for (let i = 0; i < engine.shopChoices.length; i++) {
+        const o = engine.shopChoices[i];
+        if (engine.stats.dust < o.price) continue;
+        const score = (priority[o.id] || 50) - o.price * 0.18;
+        if (score > bestScore) { bestScore = score; best = i; }
+      }
+      return best;
+    }
     if (engine.state === 'eventChoice') {
       const list = engine.eventChoices || [];
-      if (!list.length) return false;
+      if (!list.length) return -1;
       // 优先保命与进化，其次稳定收益
       let best = 0, bestScore = -Infinity;
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
-        const score = (c.weight || 50) + (engine.player.hp / engine.player.maxHp < 0.4 && c.heal ? 60 : 0);
+        const score = (c.weight || 50) + (engine.player.hp / engine.player.maxHp < 0.4 && c.heal ? 60 : 0)
+          - (c.dustCost && engine.stats.dust < c.dustCost ? 9999 : 0);
         if (score > bestScore) { bestScore = score; best = i; }
       }
-      const ok = engine.applyEventChoice(best);
-      if (ok) this.autoPicks++;
-      return ok;
+      return best;
     }
     if (engine.state === 'levelup') {
       const list = engine.choices;
-      if (!list.length) return false;
+      if (!list.length) return -1;
       const owned = engine.activeBaseWeapons;
       const score = c => {
         if (c.type === 'evolve') return 1200;
@@ -273,9 +275,7 @@ export class ObserverProtocol {
       };
       let best = 0;
       for (let i = 1; i < list.length; i++) if (score(list[i]) > score(list[best])) best = i;
-      const ok = engine.applyChoice(best);
-      if (ok) this.autoPicks++;
-      return ok;
+      return best;
     }
     if (engine.state === 'boon') {
       const pref = { arsenal: 100, starheart: 92, chrono: 88, execute: 82, harvest: 74, phaseveil: 64 };
@@ -283,11 +283,22 @@ export class ObserverProtocol {
       for (let i = 1; i < engine.boonChoices.length; i++) {
         if ((pref[engine.boonChoices[i].id] || 0) > (pref[engine.boonChoices[best].id] || 0)) best = i;
       }
-      const ok = engine.applyBoon(best);
-      if (ok) this.autoPicks++;
-      return ok;
+      return best;
     }
-    return false;
+    return -1;
+  }
+
+  // 构筑感知选卡：进化 > 可凑连携 > 进化材料遗物 > 新武器 > 稀有度
+  autoChoose(engine) {
+    if (!engine) return false;
+    if (engine.state === 'shop') return this.autoShop(engine);
+    const best = this.previewChoice(engine);
+    if (best < 0) return false;
+    const ok = engine.state === 'eventChoice' ? engine.applyEventChoice(best)
+      : engine.state === 'levelup' ? engine.applyChoice(best)
+      : engine.state === 'boon' ? engine.applyBoon(best) : false;
+    if (ok) this.autoPicks++;
+    return ok;
   }
 
   // ---- 可执行轨迹滚动仿真 AI（Receding-Horizon + 角速度限幅） ----
