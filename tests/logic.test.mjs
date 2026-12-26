@@ -170,4 +170,113 @@ test('结算摘要字段完整', () => {
   assert.ok(s.dailyKey);
 });
 
+test('武器连携共鸣：基础与进化形态均可触发', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 303 });
+  assert.equal(e.activeSynergies.length, 0);
+  e.weapons.push({ id: 'frost', level: 1, cd: 0 });
+  e.weapons.push({ id: 'arc', level: 1, cd: 0 });
+  assert.ok(e.hasSynergy('superconduct'));
+  // 进化形态映射回基础武器：starlink→pulse，resonance→shock
+  e.weapons = [
+    { id: 'starlink', level: 1, cd: 0 }, { id: 'missile', level: 1, cd: 0 },
+    { id: 'frost', level: 1, cd: 0 }, { id: 'resonance', level: 1, cd: 0 },
+  ];
+  assert.ok(e.hasSynergy('railgun'));
+  assert.ok(e.hasSynergy('whiteout'));
+});
+
+test('星环祝福三选一与效果生效', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 404 });
+  const boons = e.rollBoons();
+  assert.equal(boons.length, 3);
+  assert.equal(new Set(boons.map(b => b.id)).size, 3);
+  e.boonChoices = boons.map(() => ({ id: 'starheart', name: '星核超载' }));
+  e.state = 'boon';
+  const hp = e.player.maxHp;
+  assert.equal(e.applyBoon(0), true);
+  assert.equal(e.player.maxHp, hp + 40);
+  assert.equal(e.player.hp, hp + 40);
+  assert.equal(e.state, 'playing');
+});
+
+test('击败星王触发祝福而非立即普通升级', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 505 });
+  e._spawnBoss(BOSSES[0], 1);
+  e._damageEnemy(e.boss, 1e9);
+  assert.equal(e.pendingBoon, true);
+  e.step(1 / 60, {});
+  assert.equal(e.state, 'boon');
+});
+
+test('补给舱按周期空投且拾取给予免费升阶', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 606 });
+  assert.equal(e.podTimer, 75);
+  e._updateSupplyPod(76);
+  const pod = e.drops.find(d => d.kind === 'pod');
+  assert.ok(pod, '未生成补给舱');
+  const lv = e.pendingLevels;
+  e.player.x = pod.x; e.player.y = pod.y;
+  e._updateDrops(1 / 60);
+  assert.ok(e.pendingLevels > lv);
+  assert.ok(!e.drops.includes(pod));
+});
+
+test('精英词缀生成与护壳减伤', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 707 });
+  const elite = e._spawnEnemy('brute');
+  elite.elite = true;
+  elite.affix = 'shielded';
+  elite.hp = elite.maxHp = 1000;
+  e._damageEnemy(elite, 100, { critable: false });
+  assert.equal(elite.maxHp - elite.hp, 50);
+  assert.equal(elite.affixUsed, true);
+});
+
+test('观测者协议：威胁场 AI、自动选卡与辅助标记隔离', async () => {
+  const { ObserverProtocol } = await import('../js/cheats.js');
+  // 在 Node 下模拟 localStorage
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const obs = new ObserverProtocol();
+  assert.equal(obs.unlocked, false);
+  assert.equal(obs.unlock(), true);
+  assert.equal(obs.unlock(), false);
+
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 808 });
+  obs.setFlag('god', true);
+  obs.setFlag('autoPilot', true);
+  obs.setFlag('dmgMult', 20);
+  obs.syncEngine(e, 1 / 60);
+  assert.equal(e.assisted, true);
+  assert.ok(e.assistFlags.includes('god'));
+  assert.equal(e.cheatDamageMult, 20);
+
+  // 自动战斗向量有界、遇到敌弹产生闪避决策
+  const v = obs.autoInput(e, 1 / 60);
+  assert.ok(Number.isFinite(v.x) && Number.isFinite(v.y));
+  assert.ok(Math.hypot(v.x, v.y) <= 1.001);
+  e._fireEnemyBullet(e.player.x + 30, e.player.y, Math.PI, 160, 5, '#fff');
+  const v2 = obs.autoInput(e, 1 / 60);
+  assert.ok(Number.isFinite(v2.x));
+  assert.ok(obs.telemetryText(e, 60).includes('OBSERVER'));
+
+  // 自动选卡
+  e._gainXp(500);
+  e.step(1 / 60, {});
+  assert.equal(e.state, 'levelup');
+  assert.equal(obs.autoChoose(e), true);
+  assert.equal(e.state, 'playing');
+  assert.ok(obs.autoPicks >= 1);
+
+  // 清屏 / 召唤 Boss / 满级构筑
+  for (let i = 0; i < 6; i++) e._spawnEnemy('drifter');
+  obs.cheatAction(e, 'clearScreen');
+  assert.equal(e.enemies.filter(x => !x.dead && !x.isBoss).length, 0);
+  obs.cheatAction(e, 'summonBoss');
+  assert.ok(e.boss);
+  obs.cheatAction(e, 'maxBuild');
+  assert.equal(e.weapons.length, 6);
+  assert.ok(e.weapons.every(w => w.level === 1 && WEAPON_MAP[w.id].evolved));
+  assert.ok(e.summary().assisted);
+});
+
 console.log(`\n结果：${passed} 组全部通过`);

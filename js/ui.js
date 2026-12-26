@@ -1,7 +1,8 @@
 // 界面渲染与 DOM 管理
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
-  ENEMIES, BOSSES, TALENTS, ACHIEVEMENTS, RARITY, MODE_NAMES,
+  ENEMIES, BOSSES, TALENTS, ACHIEVEMENTS, RARITY, MODE_NAMES, BOON_MAP, SYNERGY_MAP,
+  SYNERGIES, BOONS,
 } from './data.js';
 import { talentCost } from './storage.js';
 
@@ -34,7 +35,7 @@ export class UI {
     if (el) el.classList.toggle('hidden', !visible);
   }
   hideAllOverlays() {
-    ['overlay-levelup', 'overlay-pause', 'overlay-result'].forEach(id => this.showOverlay(id, false));
+    ['overlay-levelup', 'overlay-pause', 'overlay-result', 'overlay-observer'].forEach(id => this.showOverlay(id, false));
   }
 
   renderTitle(save) {
@@ -91,12 +92,12 @@ export class UI {
   }
 
   renderCodex(save, tab = 'weapon') {
-    const dataMap = { weapon: WEAPONS, relic: RELICS, enemy: ENEMIES, boss: BOSSES };
+    const dataMap = { weapon: WEAPONS, relic: RELICS, enemy: ENEMIES, boss: BOSSES, synergy: SYNERGIES, boon: BOONS };
     const seen = save.codex[tab] || [];
     const list = $('codex-list');
     list.innerHTML = dataMap[tab].map(item => {
-      const found = seen.includes(item.id);
-      const rarity = item.rarity || (item.isBoss ? 'legend' : '');
+      const found = tab === 'synergy' || tab === 'boon' ? true : seen.includes(item.id);
+      const rarity = item.rarity || (item.isBoss || tab === 'synergy' || tab === 'boon' ? 'legend' : '');
       const rInfo = RARITY[rarity];
       const title = found ? esc(item.name) : '？？？';
       const desc = found ? esc(item.desc || item.passive || `${item.hp} 生命 · ${item.damage} 伤害 · ${item.speed} 速度`) : '在战斗中遭遇或获得后解锁';
@@ -106,6 +107,7 @@ export class UI {
           <div class="card-title">${title} ${rInfo ? `<span class="tag ${rInfo.cls}">${rInfo.name}</span>` : ''}${item.evolved ? '<span class="tag legend">进化</span>' : ''}${found ? '<span class="tag done">已收录</span>' : ''}</div>
           <div class="card-desc">${desc}</div>
           ${found && tab === 'weapon' && item.evolveTo ? `<div class="card-meta">进化材料：${esc(RELIC_MAP[item.evolveRelic]?.name || '')} → ${esc(WEAPON_MAP[item.evolveTo]?.name || '')}</div>` : ''}
+          ${tab === 'synergy' ? `<div class="card-meta">组合：${esc(WEAPON_MAP[item.a]?.name || '')} + ${esc(WEAPON_MAP[item.b]?.name || '')}（含进化形态）</div>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -162,7 +164,11 @@ export class UI {
     bind('set-speed', 'speed', el => Number(el.value));
   }
 
-  renderChoices(choices, onPick, rerolls, onReroll) {
+  renderChoices(choices, onPick, rerolls, onReroll, boonMode = false) {
+    $('levelup-tag').textContent = boonMode ? 'STAR BOON' : 'LV UP';
+    $('levelup-title').textContent = boonMode ? '星环祝福' : '共鸣升阶';
+    $('levelup-desc').textContent = boonMode ? '星王陨落，选定一道永久赐福' : '选择一项强化，让回响更响亮';
+    $('btn-reroll').classList.toggle('hidden', boonMode);
     const wrap = $('upgrade-cards');
     wrap.innerHTML = choices.map((c, i) => {
       const r = RARITY[c.rarity] || RARITY.common;
@@ -215,14 +221,50 @@ export class UI {
     const combo = engine.stats.combo;
     $('hud-combo').classList.toggle('hidden', combo < 5);
     if (combo >= 5) $('hud-combo').textContent = `${combo} 连击`;
-    $('hud-build').innerHTML = engine.weapons.map(w => {
-      const def = WEAPON_MAP[w.id];
-      if (!def) return '';
-      return `<span class="build-chip ${def.evolved ? 'evolved' : ''}" title="${esc(def.name)}">${def.icon}${!def.evolved ? `<em>${w.level}</em>` : ''}</span>`;
-    }).join('');
+    const buildKey = engine.weapons.map(w => w.id + ':' + w.level).join('|');
+    if (buildKey !== this._lastBuildKey) {
+      this._lastBuildKey = buildKey;
+      $('hud-build').innerHTML = engine.weapons.map(w => {
+        const def = WEAPON_MAP[w.id];
+        if (!def) return '';
+        return `<span class="build-chip ${def.evolved ? 'evolved' : ''}" title="${esc(def.name)}">${def.icon}${!def.evolved ? `<em>${w.level}</em>` : ''}</span>`;
+      }).join('');
+    }
+    const synKey = engine.activeSynergies.map(s => s.id).join('|');
+    if (synKey !== this._lastSynKey) {
+      this._lastSynKey = synKey;
+      $('hud-synergy').innerHTML = engine.activeSynergies.map(s =>
+        `<span class="syn-chip" title="${esc(s.desc)}">${s.icon} ${esc(s.name)}</span>`).join('');
+    }
+    $('hud-assisted').classList.toggle('hidden', !engine.assisted);
+    $('btn-observer').classList.toggle('hidden', !engine.observer?.unlocked);
+    const tp = $('telemetry-panel');
+    tp.classList.toggle('hidden', !engine.observer?.flags.telemetry);
+    if (engine.observer?.flags.telemetry) tp.textContent = engine.observer.telemetryText(engine, this.fps || 60);
     const dodge = $('btn-dodge');
     dodge.classList.toggle('cooling', p.dodgeCd > 0);
     $('dodge-cd').textContent = p.dodgeCd > 0 ? p.dodgeCd.toFixed(1) : '';
+  }
+
+  renderPauseBuild(engine) {
+    const p = engine.player;
+    const weapons = engine.weapons.map(w => {
+      const d = WEAPON_MAP[w.id];
+      return d ? `${d.icon} ${esc(d.name)}` : '';
+    }).filter(Boolean).join(' · ');
+    const relics = Object.entries(engine.relics).map(([id, lv]) => {
+      const d = RELIC_MAP[id];
+      return d ? `${d.icon}${esc(d.name)} Lv.${lv}` : '';
+    }).filter(Boolean).join(' · ');
+    const synergies = engine.activeSynergies.map(s => `${s.icon} ${esc(s.name)}`).join(' · ') || '暂无';
+    const boons = engine.boons.map(id => BOON_MAP[id]?.name || id);
+    return `<h4>当前构筑</h4>
+      <div class="pb-row"><span>武器</span><span>${weapons}</span></div>
+      <div class="pb-row"><span>遗物</span><span>${relics || '暂无'}</span></div>
+      <div class="pb-row"><span>连携</span><span>${synergies}</span></div>
+      <div class="pb-row"><span>祝福</span><span>${boons.join(' · ') || '暂无'}</span></div>
+      <div class="pb-row"><span>伤害 / 攻速 / 暴击</span><span>×${engine.damageMult.toFixed(2)} / -${Math.round(engine.haste * 100)}% / ${Math.round(engine.critChance * 100)}%</span></div>
+      <div class="pb-row"><span>击杀 / DPS / 最大连击</span><span>${engine.stats.kills} / ~${engine.summary().dps} / ${engine.stats.maxCombo}</span></div>`;
   }
 
   renderResult(sum, save, rank) {
@@ -237,15 +279,19 @@ export class UI {
       ['最终等级', `Lv.${sum.level}`],
       ['击杀异体', sum.kills],
       ['综合评分', sum.score],
-      ['获得星尘', `✦ ${sum.dust}`],
+      ['获得星尘', sum.assisted ? '✦ 0（辅助局）' : `✦ ${sum.dust}`],
       ['击败星王', sum.bosses],
+      ['平均 DPS', sum.dps || 0],
+      ['最高连击', sum.maxCombo],
     ].map(([k, v]) => `<div class="res-cell"><span>${k}</span><b>${v}</b></div>`).join('');
     const notes = [];
     if (rank >= 0 && rank < 10) notes.push(`🏆 本地榜第 ${rank + 1} 名`);
     if (sum.evolutions > 0) notes.push(`✴ 武器进化 ×${sum.evolutions}`);
+    if (sum.synergies?.length) notes.push(`❅ 连携 ×${sum.synergies.length}`);
+    if (sum.boons?.length) notes.push(`♛ 祝福 ×${sum.boons.length}`);
     if (sum.noHit3) notes.push('⛨ 前三分钟无伤');
-    if (sum.maxCombo >= 30) notes.push(`⌁ 最高 ${sum.maxCombo} 连击`);
     $('result-records').textContent = notes.join('　');
+    $('result-assisted').classList.toggle('hidden', !sum.assisted);
     this.showOverlay('overlay-result', true);
   }
 }

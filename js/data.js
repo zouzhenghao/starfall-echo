@@ -204,3 +204,43 @@ export const ACHIEVEMENTS = [
 ];
 
 export const MODE_NAMES = { main: '远征模式', endless: '无尽星潮', daily: '每日回响' };
+
+// 武器连携共鸣：同时持有指定两把武器（含其进化形态）即生效
+export const SYNERGIES = [
+  { id: 'superconduct', name: '超导爆裂', icon: '❅', a: 'frost', b: 'arc',
+    desc: '电弧命中冻结目标时引发冰晶爆裂，并向周围扩散冻结' },
+  { id: 'firestorm', name: '烈焰风暴', icon: '♨', a: 'flame', b: 'singularity',
+    desc: '引力奇点附加灼烧，灼烧致死的敌人会二次爆燃' },
+  { id: 'railgun', name: '星链弹幕', icon: '⌁', a: 'pulse', b: 'missile',
+    desc: '脉冲双枪每 4 轮齐射自动附带一枚追踪飞弹' },
+  { id: 'eclipse', name: '日月同辉', icon: '☾', a: 'orbit', b: 'meteor',
+    desc: '星轨光刃每转满一圈，召唤一颗小型陨石轰击敌群' },
+  { id: 'aegisbreak', name: '棱镜反击', icon: '◇', a: 'aegis', b: 'shock',
+    desc: '护盾抵消弹幕时释放震荡波反震周围异体' },
+  { id: 'soulharvest', name: '虚空收割', icon: '✦', a: 'reaper', b: 'singularity',
+    desc: '奇点范围内击杀回复生命，并叠加奇点伤害' },
+  { id: 'beehive', name: '蜂巢火力', icon: '✣', a: 'turret', b: 'missile',
+    desc: '哨戒炮交替发射追踪导弹，命中范围爆炸' },
+  { id: 'whiteout', name: '绝对霜爆', icon: '❄', a: 'frost', b: 'shock',
+    desc: '震荡力场冻结范围内全部异体' },
+];
+export const SYNERGY_MAP = Object.fromEntries(SYNERGIES.map(s => [s.id, s]));
+
+// 击败星王后的「星环祝福」三选一
+export const BOONS = [
+  { id: 'starheart', name: '星核超载', icon: '✹', desc: '最大生命 +40、立即回满，全武器伤害 +20%' },
+  { id: 'chrono', name: '时序坍缩', icon: '⌛', desc: '全武器冷却 -25%，移动速度 +12%' },
+  { id: 'harvest', name: '星尘磁场', icon: '⊕', desc: '经验拾取范围翻倍，经验获取 +35%' },
+  { id: 'arsenal', name: '残骸重构', icon: '✧', desc: '立刻获得一次免费升阶，重抽次数 +2' },
+  { id: 'phaseveil', name: '相位膜', icon: '◈', desc: '护盾上限 +3 且立即充满，恢复周期缩短至 6 秒' },
+  { id: 'execute', name: '终焉标定', icon: '✦', desc: '暴击率 +15%，对生命低于 30% 的敌人伤害 +60%' },
+];
+export const BOON_MAP = Object.fromEntries(BOONS.map(b => [b.id, b]));
+
+// 精英异体词缀
+export const AFFIXES = [
+  { id: 'shielded', name: '护壳', color: '#5ee7ff', desc: '首次受击减伤 50%' },
+  { id: 'swift', name: '疾行', color: '#ffcb6b', desc: '移动速度 +35%' },
+  { id: 'volatile', name: '爆裂', color: '#ff6b8a', desc: '死亡时引发范围爆炸' },
+  { id: 'splitting', name: '增殖', color: '#c78cff', desc: '死亡时分裂出两只幼体' },
+];

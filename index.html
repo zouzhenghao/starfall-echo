@@ -18,8 +18,8 @@
   <section id="screen-title" class="screen active">
     <div class="starfield" aria-hidden="true"></div>
     <div class="title-wrap">
-      <div class="title-badge">2026 · 收官之作</div>
-      <div class="title-logo">
+      <div class="title-badge">2026 · 收官之作<button id="observer-rune" class="observer-rune hidden" title="观测者协议">⌁</button></div>
+      <div id="title-logo" class="title-logo">
         <span class="logo-ring"></span>
         <h1>星陨回响</h1>
         <p class="logo-en">STARFALL ECHO</p>
@@ -94,12 +94,15 @@
             <div id="hud-timer" class="hud-timer">00:00</div>
             <div id="hud-phase" class="hud-phase">坠星平原</div>
             <div class="hud-ctrl">
+              <button id="btn-observer" class="mini-btn observer-trigger hidden" title="观测者协议">⌁</button>
               <button id="btn-speed" class="mini-btn" title="切换倍速">1×</button>
               <button id="btn-mute" class="mini-btn" title="静音">♪</button>
               <button id="btn-pause" class="mini-btn" title="暂停">Ⅱ</button>
             </div>
           </div>
         </div>
+        <div id="hud-assisted" class="hud-assisted hidden">⌁ 观测者辅助局 · 不计入排行与成就</div>
+        <div id="telemetry-panel" class="telemetry-panel hidden"></div>
         <div id="hud-boss" class="hud-boss hidden">
           <div class="boss-name"><span id="hud-boss-name">星王</span><span id="hud-boss-hp-text"></span></div>
           <div class="boss-bar"><div id="hud-boss-fill"></div></div>
@@ -107,6 +110,7 @@
         <div id="hud-event" class="hud-event hidden"></div>
         <div id="hud-combo" class="hud-combo hidden"></div>
         <div id="hud-build" class="hud-build"></div>
+        <div id="hud-synergy" class="hud-synergy"></div>
         <div id="hud-weapon-ready" class="hud-weapon-ready hidden"></div>
       </div>
 
@@ -120,9 +124,9 @@
     <div id="overlay-levelup" class="overlay hidden">
       <div class="levelup-panel">
         <div class="levelup-head">
-          <span class="levelup-tag">LV UP</span>
-          <h2>共鸣升阶</h2>
-          <p>选择一项强化，让回响更响亮</p>
+          <span id="levelup-tag" class="levelup-tag">LV UP</span>
+          <h2 id="levelup-title">共鸣升阶</h2>
+          <p id="levelup-desc">选择一项强化，让回响更响亮</p>
         </div>
         <div id="upgrade-cards" class="upgrade-cards"></div>
         <button id="btn-reroll" class="btn btn-ghost btn-reroll">↻ 重抽 <small id="reroll-info"></small></button>
@@ -134,10 +138,66 @@
       <div class="modal">
         <h2>暂 停</h2>
         <p class="modal-sub" id="pause-info"></p>
+        <div id="pause-build" class="pause-build hidden"></div>
         <div class="modal-actions">
           <button id="btn-resume" class="btn btn-primary btn-wide">继续战斗</button>
+          <button id="btn-pause-build" class="btn btn-ghost btn-wide">▤ 查看当前构筑</button>
           <button id="btn-pause-settings" class="btn btn-ghost btn-wide">设置</button>
           <button id="btn-quit" class="btn btn-ghost btn-wide">放弃本局并返回</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 观测者协议（隐藏控制台） -->
+    <div id="overlay-observer" class="overlay hidden">
+      <div class="observer-panel">
+        <div class="observer-head">
+          <span class="observer-kicker">CLASSIFIED // OBSERVER PROTOCOL</span>
+          <h2>◈ 观测者协议</h2>
+          <p>直接改写战场规则。所有启用的能力都会为本局永久标记「辅助」，不计入排行、成就与星尘。</p>
+        </div>
+        <div class="observer-section">
+          <div class="observer-label">实时开关</div>
+          <div class="observer-grid">
+            <button class="obs-toggle" data-obs="god">⛨ 无敌相位 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="infDodge">↯ 无限闪避 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="autoPilot">✦ 自动战斗 AI <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="telemetry">▤ 遥测叠层 <em>OFF</em></button>
+          </div>
+        </div>
+        <div class="observer-section">
+          <div class="observer-label">参数注入</div>
+          <div class="observer-row"><span>伤害倍率</span>
+            <div class="obs-pills" data-obs-group="dmgMult">
+              <button data-val="1" class="active">1×</button><button data-val="5">5×</button><button data-val="20">20×</button><button data-val="999">999×</button>
+            </div>
+          </div>
+          <div class="observer-row"><span>攻速倍率</span>
+            <div class="obs-pills" data-obs-group="fireRate">
+              <button data-val="1" class="active">1×</button><button data-val="2">2×</button><button data-val="4">4×</button>
+            </div>
+          </div>
+          <div class="observer-row"><span>战斗倍速</span>
+            <div class="obs-pills" data-obs-group="speed">
+              <button data-val="1" class="active">1×</button><button data-val="2">2×</button><button data-val="4">4×</button><button data-val="8">8×</button>
+            </div>
+          </div>
+        </div>
+        <div class="observer-section">
+          <div class="observer-label">战场指令</div>
+          <div class="observer-grid">
+            <button class="obs-action" data-action="maxBuild">✴ 满级构筑 + 全进化</button>
+            <button class="obs-action" data-action="summonBoss">♛ 召唤星王</button>
+            <button class="obs-action" data-action="clearScreen">☄ 全屏清剿</button>
+            <button class="obs-action" data-action="instantLevel">⌁ 立即升阶</button>
+            <button class="obs-action" data-action="dust">✦ 星尘 +1000</button>
+            <button class="obs-action" data-action="heal">♥ 生命回满</button>
+          </div>
+        </div>
+        <div class="observer-foot">
+          <span id="observer-status">协议待命</span>
+          <button id="btn-observer-close" class="btn btn-ghost">返回战场</button>
+          <button id="btn-observer-disable" class="btn btn-ghost btn-danger">关闭协议</button>
         </div>
       </div>
     </div>
@@ -150,6 +210,7 @@
         <p id="result-sub" class="modal-sub"></p>
         <div id="result-stats" class="result-stats"></div>
         <div id="result-records" class="result-records"></div>
+        <div id="result-assisted" class="result-assisted hidden">⌁ 观测者辅助局 · 本局不计入排行榜、成就与星尘</div>
         <div class="modal-actions">
           <button id="btn-retry" class="btn btn-primary btn-wide">再来一局</button>
           <button id="btn-result-home" class="btn btn-ghost btn-wide">返回主界面</button>
@@ -174,6 +235,8 @@
     <div class="tabs" id="codex-tabs">
       <button class="tab active" data-tab="weapon">武器</button>
       <button class="tab" data-tab="relic">遗物</button>
+      <button class="tab" data-tab="synergy">连携</button>
+      <button class="tab" data-tab="boon">祝福</button>
       <button class="tab" data-tab="enemy">异体</button>
       <button class="tab" data-tab="boss">星王</button>
     </div>
@@ -219,7 +282,8 @@
     </div>
   </section>
 
-  <!-- 全局提示 -->
+  <!-- 全局提示与协议激活闪光 -->
+  <div id="observer-flash" class="observer-flash hidden"></div>
   <div id="toast" class="toast hidden"></div>
 </div>
 <script type="module" src="js/main.js"></script>

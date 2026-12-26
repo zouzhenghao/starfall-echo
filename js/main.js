@@ -6,10 +6,21 @@ import { InputManager } from './input.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
 import { createStore, talentCost } from './storage.js';
+import { ObserverProtocol } from './cheats.js';
 
 const $ = sel => document.querySelector(sel);
 const store = createStore();
 const ui = new UI();
+const observer = new ObserverProtocol({
+  onUnlock: () => {
+    const flash = $('#observer-flash');
+    flash.classList.remove('hidden');
+    setTimeout(() => flash.classList.add('hidden'), 1200);
+    ui.toast('◈ 观测者协议已激活 · 输入协议暗号可随时呼出控制台', 3800);
+    syncObserverVisibility();
+  },
+  onToast: msg => ui.toast(msg),
+});
 const sound = new Sound(store.get().settings);
 const renderer = new Renderer(document.getElementById('game-canvas'), store.get().settings);
 const input = new InputManager({
@@ -48,6 +59,95 @@ function go(name) {
   if (name === 'leaderboard') ui.renderLeaderboard(store.get(), document.querySelector('#lb-tabs .tab.active')?.dataset.tab || 'main');
   if (name === 'settings') ui.renderSettings(store.get(), onSettingChange);
 }
+
+function syncObserverVisibility() {
+  $('#observer-rune').classList.toggle('hidden', !observer.unlocked);
+  $('#btn-observer').classList.toggle('hidden', !observer.unlocked);
+}
+
+// ---------- 隐藏入口：Konami 暗号 / 标题连点 / 长按版本号 ----------
+const KONAMI = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
+let konamiPos = 0;
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === KONAMI[konamiPos]) {
+    konamiPos++;
+    if (konamiPos >= KONAMI.length) { konamiPos = 0; observer.unlock(); }
+  } else konamiPos = k === KONAMI[0] ? 1 : 0;
+  if (k === '`' || k === '~') {
+    if (observer.unlocked && engine && engine.state !== 'victory' && engine.state !== 'defeat') toggleObserverPanel();
+  }
+});
+let logoClicks = [], logoTimer = null;
+$('#title-logo').addEventListener('click', () => {
+  const now = performance.now();
+  logoClicks = logoClicks.filter(t => now - t < 4000);
+  logoClicks.push(now);
+  clearTimeout(logoTimer);
+  logoTimer = setTimeout(() => { logoClicks = []; }, 4000);
+  if (logoClicks.length >= 7) { logoClicks = []; observer.unlock(); }
+});
+let holdTimer = null;
+const foot = $('.title-foot');
+foot.addEventListener('pointerdown', () => { holdTimer = setTimeout(() => observer.unlock(), 2200); });
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => foot.addEventListener(ev, () => clearTimeout(holdTimer)));
+$('#observer-rune').addEventListener('click', e => { e.stopPropagation(); toggleObserverPanel(true); });
+$('#btn-observer').addEventListener('click', e => { e.stopPropagation(); toggleObserverPanel(); });
+
+// ---------- 观测者控制台 ----------
+let observerPanelOpen = false;
+function toggleObserverPanel(fromTitle = false) {
+  if (!observer.unlocked) return;
+  observerPanelOpen = !observerPanelOpen;
+  ui.showOverlay('overlay-observer', observerPanelOpen);
+  if (observerPanelOpen) {
+    if (fromTitle) $('#observer-status').textContent = '协议已解锁 · 进入战斗后可注入指令';
+    else observer.syncEngine(engine, 0);
+    refreshObserverPanel();
+  }
+}
+function refreshObserverPanel() {
+  document.querySelectorAll('.obs-toggle').forEach(b => {
+    const on = !!observer.flags[b.dataset.obs];
+    b.classList.toggle('on', on);
+    b.querySelector('em').textContent = on ? 'ON' : 'OFF';
+  });
+  document.querySelectorAll('.obs-pills').forEach(g => {
+    const key = g.dataset.obsGroup;
+    g.querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.val) === observer.flags[key]));
+  });
+  if (!observerPanelOpen) return;
+  $('#observer-status').textContent = engine
+    ? `辅助标记：${engine.assisted ? engine.assistFlags.join(' / ') || '已激活' : '待命'}`
+    : '协议已解锁 · 进入战斗后可注入指令';
+}
+document.querySelectorAll('.obs-toggle').forEach(b => b.addEventListener('click', () => {
+  observer.setFlag(b.dataset.obs, !observer.flags[b.dataset.obs]);
+  if (engine) observer.syncEngine(engine, 0);
+  refreshObserverPanel();
+}));
+document.querySelectorAll('.obs-pills').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  observer.setFlag(g.dataset.obsGroup, Number(b.dataset.val));
+  if (g.dataset.obsGroup === 'speed') speed = observer.flags.speed;
+  if (engine) observer.syncEngine(engine, 0);
+  refreshObserverPanel();
+}));
+document.querySelectorAll('.obs-action').forEach(b => b.addEventListener('click', () => {
+  if (!engine) { ui.toast('请先进入战斗'); return; }
+  const msg = observer.cheatAction(engine, b.dataset.action);
+  if (b.dataset.action === 'maxBuild') ui._lastBuildKey = null;
+  observer.syncEngine(engine, 0);
+  ui.toast('◈ ' + msg, 2000);
+  refreshObserverPanel();
+}));
+$('#btn-observer-close').addEventListener('click', () => toggleObserverPanel());
+$('#btn-observer-disable').addEventListener('click', () => {
+  observer.disable();
+  observerPanelOpen = false;
+  ui.showOverlay('overlay-observer', false);
+  syncObserverVisibility();
+});
 
 document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => go(b.dataset.back)));
 document.querySelectorAll('.nav-tile').forEach(b => b.addEventListener('click', () => go(b.dataset.nav)));
@@ -128,8 +228,11 @@ $('#btn-clear-save').addEventListener('click', () => {
 function startRun(mode = currentMode, charId = selectedChar) {
   sound.unlock();
   engine = new GameEngine({ mode, charId, save: store.get() });
+  observer.resetRunFlags();
+  observer.syncEngine(engine, 0);
+  ui._lastBuildKey = null; ui._lastSynKey = null;
   renderer.camX = 0; renderer.camY = 0;
-  speed = store.get().settings.speed || 1;
+  speed = observer.unlocked ? observer.flags.speed : (store.get().settings.speed || 1);
   paused = false; acc = 0; running = true;
   input.reset();
   ui.hideAllOverlays();
@@ -142,9 +245,10 @@ function startRun(mode = currentMode, charId = selectedChar) {
 }
 
 function togglePause(force) {
-  if (!engine || engine.state === 'victory' || engine.state === 'defeat' || engine.state === 'levelup') return;
+  if (!engine || ['victory', 'defeat', 'levelup', 'boon'].includes(engine.state)) return;
   paused = force === undefined ? !paused : force;
   ui.showOverlay('overlay-pause', paused);
+  if (paused) $('#pause-build').classList.add('hidden');
   $('#pause-info').textContent = `${engine.char.name} · Lv.${engine.player.level} · ${engine.biome.name}`;
   input.setEnabled(!paused);
   if (paused) input.reset();
@@ -152,6 +256,11 @@ function togglePause(force) {
 
 $('#btn-pause').addEventListener('click', () => togglePause());
 $('#btn-resume').addEventListener('click', () => togglePause(false));
+$('#btn-pause-build').addEventListener('click', () => {
+  const el = $('#pause-build');
+  el.classList.toggle('hidden');
+  if (!el.classList.contains('hidden')) el.innerHTML = ui.renderPauseBuild(engine);
+});
 $('#btn-pause-settings').addEventListener('click', () => {
   // 暂停期间快速打开设置弹窗：直接退回标题页设置，本局按放弃处理提示
   ui.toast('返回主界面设置后可继续新一局');
@@ -179,17 +288,20 @@ input.onAction(k => {
   sound.unlock();
   if (!engine) return;
   if (k === 'escape' || k === 'p') { togglePause(); return; }
-  if (engine.state === 'levelup') {
+  if (engine.state === 'levelup' || engine.state === 'boon') {
     if (k === '1' || k === '2' || k === '3') pickChoice(Number(k) - 1);
-    if (k === 'r') doReroll();
+    if (k === 'r' && engine.state === 'levelup') doReroll();
   }
 });
 
 function pickChoice(idx) {
-  if (!engine || engine.state !== 'levelup') return;
-  if (engine.applyChoice(idx)) {
+  if (!engine) return;
+  const ok = engine.state === 'levelup' ? engine.applyChoice(idx)
+    : engine.state === 'boon' ? engine.applyBoon(idx) : false;
+  if (ok) {
     sound.play('select');
     ui.showOverlay('overlay-levelup', false);
+    ui._lastBuildKey = null; ui._lastSynKey = null;
     input.setEnabled(true);
   }
 }
@@ -201,7 +313,8 @@ function doReroll() {
   } else ui.toast('重抽次数已用完');
 }
 function renderLevelUp() {
-  ui.renderChoices(engine.choices, pickChoice, engine.rerolls, doReroll);
+  const boon = engine.state === 'boon';
+  ui.renderChoices(boon ? engine.boonChoices : engine.choices, pickChoice, engine.rerolls, doReroll, boon);
   ui.showOverlay('overlay-levelup', true);
   input.setEnabled(false);
   input.reset();
@@ -243,6 +356,14 @@ function checkAchievements(sum) {
 
 function finishRun() {
   const sum = engine.summary();
+  if (sum.assisted) {
+    ui.renderResult(sum, store.get(), -1);
+    sound.play(sum.result === 'victory' ? 'victory' : 'defeat');
+    sound.stopBgm();
+    input.setEnabled(false);
+    running = false;
+    return;
+  }
   const char = CHARACTERS.find(c => c.id === sum.charId);
   store.addDust(sum.dust);
   store.update(s => {
@@ -277,6 +398,7 @@ function finishRun() {
 // ---------- 事件消费 ----------
 function consumeEvents() {
   if (!engine) return;
+  const discover = (kind, id) => { if (!engine.assisted) store.discover(kind, id); };
   const list = engine.drainEvents();
   for (const ev of list) {
     switch (ev.type) {
@@ -285,25 +407,53 @@ function consumeEvents() {
       case 'dodge': sound.play('dodge'); break;
       case 'hurt': sound.play('hurt'); break;
       case 'levelup':
+        if (observer.flags.autoPilot && observer.autoChoose(engine)) {
+          sound.play('select');
+          ui._lastBuildKey = null; ui._lastSynKey = null;
+          break;
+        }
         sound.play('levelup');
         renderLevelUp();
+        break;
+      case 'boon':
+        if (observer.flags.autoPilot && observer.autoChoose(engine)) {
+          sound.play('select');
+          break;
+        }
+        sound.play('levelup');
+        renderLevelUp();
+        break;
+      case 'boonPick':
+        ui.toast(`♛ 星环祝福：${ev.name}`, 2200);
+        break;
+      case 'synergy':
+        sound.play('evolve');
+        ui.toast(`❅ 武器连携：${ev.synergy.icon} ${ev.synergy.name}`, 2600);
+        ui._lastSynKey = null;
+        break;
+      case 'supply':
+        ui.toast('✦ 补给舱已空投，去拾取！', 2000);
+        break;
+      case 'supplyOpen':
+        sound.play('dust');
+        ui.toast('✦ 补给舱开启：免费升阶 + 星尘', 2200);
         break;
       case 'evolve':
         sound.play('evolve');
         ui.toast(`✴ 武器进化：${ev.name}`, 2400);
-        store.discover('weapon', ev.id);
+        discover('weapon', ev.id);
         break;
       case 'pick':
         if (ev.id) {
-          if (ev.type === 'relic') store.discover('relic', ev.id);
-          else store.discover('weapon', ev.id);
+          if (ev.type === 'relic') discover('relic', ev.id);
+          else discover('weapon', ev.id);
         }
         sound.play('select');
         break;
       case 'boss':
         sound.play('boss');
         ui.toast(`⚠ ${ev.boss.def.name} 降临`, 2800);
-        store.discover('boss', ev.boss.type);
+        discover('boss', ev.boss.type);
         break;
       case 'bossPhase': sound.play('event'); break;
       case 'bossDefeat':
@@ -318,8 +468,8 @@ function consumeEvents() {
         ui.toast(`进入 ${ev.name}`, 2000);
         break;
       case 'kill':
-        if (ev.isBoss) store.discover('boss', ev.type);
-        else if (ev.elite) store.discover('enemy', ev.type);
+        if (ev.isBoss) discover('boss', ev.type);
+        else if (ev.elite) discover('enemy', ev.type);
         break;
       case 'ach': {
         const a = ACHIEVEMENTS.find(x => x.id === ev.id);
@@ -343,13 +493,15 @@ function frame(ts) {
   lastTs = ts;
   if (!engine || !running) return;
   renderer.updateFps(dt);
-  if (!paused && engine.state === 'playing') {
+  ui.fps = renderer.fpsAvg;
+  if (!paused && !observerPanelOpen && engine.state === 'playing') {
     acc += dt * speed;
     const step = 1 / 60;
     let n = 0;
     while (acc >= step && n < 8 && engine.state === 'playing') {
-      const v = input.getVector();
-      engine.step(step, { x: v.x, y: v.y, dodge: input.consumeDodge() });
+      observer.syncEngine(engine, step);
+      const v = observer.flags.autoPilot ? observer.autoInput(engine, step) : input.getVector();
+      engine.step(step, { x: v.x, y: v.y, dodge: observer.flags.autoPilot ? v.dodge : input.consumeDodge() });
       acc -= step; n++;
     }
     consumeEvents();
@@ -358,6 +510,7 @@ function frame(ts) {
   if (ts - lastHudUpdate > 60) {
     lastHudUpdate = ts;
     ui.updateHud(engine, speed, engine.player.dodgeCd / engine.player.dodgeMax);
+    if (observerPanelOpen) refreshObserverPanel();
   }
 }
 
@@ -368,6 +521,7 @@ document.addEventListener('visibilitychange', () => {
 
 // 初始音量同步
 $('#btn-mute').textContent = (store.get().settings.sfx === 0 && store.get().settings.bgm === 0) ? '✕' : '♪';
+syncObserverVisibility();
 go('title');
 requestAnimationFrame(frame);
 
@@ -376,6 +530,7 @@ window.Starfall = {
   version: VERSION,
   store,
   ui,
+  observer,
   get engine() { return engine; },
   startRun,
   go,
@@ -384,18 +539,24 @@ window.Starfall = {
   stepManual: (seconds, vec = { x: 0, y: 0 }) => {
     if (!engine) return;
     for (let i = 0; i < seconds * 60; i++) {
-      if (engine.state === 'levelup') {
+      if (engine.state === 'levelup' || engine.state === 'boon') {
         engine.drainEvents();
-        engine.applyChoice(0);
+        if (observer.flags.autoPilot) observer.autoChoose(engine);
+        else if (engine.state === 'levelup') engine.applyChoice(0);
+        else engine.applyBoon(0);
       }
       if (engine.state !== 'playing') break;
-      engine.step(1 / 60, { ...vec, dodge: input.consumeDodge() });
-      // 自动化推进时自动选择升级，避免弹层阻塞；其余事件照常交给 UI/音效
+      observer.syncEngine(engine, 1 / 60);
+      const auto = observer.flags.autoPilot ? observer.autoInput(engine, 1 / 60) : null;
+      engine.step(1 / 60, auto || { ...vec, dodge: input.consumeDodge() });
+      // 自动化推进时自动选择升级/祝福，避免弹层阻塞；其余事件照常交给 UI/音效
       const evs = engine.drainEvents();
-      const levelup = evs.find(e => e.type === 'levelup');
-      if (levelup) {
-        engine.applyChoice(0);
-        engine.events.push(...evs.filter(e => e.type !== 'levelup'));
+      const choiceEv = evs.find(e => e.type === 'levelup' || e.type === 'boon');
+      if (choiceEv) {
+        if (observer.flags.autoPilot) observer.autoChoose(engine);
+        else if (choiceEv.type === 'levelup') engine.applyChoice(0);
+        else engine.applyBoon(0);
+        engine.events.push(...evs.filter(e => e.type !== 'levelup' && e.type !== 'boon'));
       } else {
         engine.events.push(...evs);
       }

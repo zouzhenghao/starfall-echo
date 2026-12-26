@@ -25,13 +25,15 @@ const server = http.createServer((req, res) => {
 
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
-const baseUrl = `http://127.0.0.1:${port}/`;
+const baseUrl = process.env.E2E_URL || `http://127.0.0.1:${port}/`;
 const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'starfall-e2e-'));
 const dbgPort = 9300 + Math.floor(Math.random() * 500);
 const chrome = spawn(CHROME, [
   '--headless=new', '--no-sandbox', '--disable-gpu', '--mute-audio',
   `--remote-debugging-port=${dbgPort}`, `--user-data-dir=${userDir}`,
-  '--window-size=390,844', 'about:blank',
+  '--window-size=390,844',
+  ...(process.env.E2E_PROXY ? ['--proxy-server=' + process.env.E2E_PROXY] : []),
+  'about:blank',
 ], { stdio: 'ignore' });
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -191,6 +193,92 @@ try {
     await evalJS(`document.querySelector('#codex-tabs .tab[data-tab="boss"]').click()`);
     assert.equal(await evalJS(`document.querySelectorAll('#codex-list .info-card').length`), 4);
     await evalJS(`Starfall.go('title')`);
+    return true;
+  });
+
+  await check('暂停页构筑面板展示', async () => {
+    await evalJS(`Starfall.startRun('main','ranger')`);
+    await evalJS(`Starfall.stepManual(3, {x:0.4,y:0})`);
+    await evalJS(`document.getElementById('btn-pause').click(); document.getElementById('btn-pause-build').click()`);
+    const html = await evalJS(`document.getElementById('pause-build').innerHTML`);
+    assert.ok(html.includes('当前构筑') && html.includes('连携'));
+    await evalJS(`document.getElementById('btn-resume').click()`);
+    return true;
+  });
+
+  await check('击败星王触发星环祝福三选一', async () => {
+    const r = await evalJS(`(() => {
+      const e = Starfall.engine;
+      e._spawnBoss({ id:'warden', name:'坠星守望者', icon:'◈', time:180, hp:100, speed:20, damage:1, radius:28, xp:50, color:'#fff', pattern:'ring', score:100 }, 1);
+      e._damageEnemy(e.boss, 1e9);
+      e.step(1/60, {});
+      Starfall.consumeEvents();
+      return { state:e.state, cards:document.querySelectorAll('.up-card').length, tag:document.getElementById('levelup-tag').textContent };
+    })()`);
+    assert.equal(r.state, 'boon');
+    assert.equal(r.cards, 3);
+    assert.equal(r.tag, 'STAR BOON');
+    await evalJS(`document.querySelector('.up-card').click()`);
+    return true;
+  });
+
+  await check('Konami 暗号解锁隐藏观测者协议', async () => {
+    await evalJS(`Starfall.go('title')`);
+    const seq = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
+    for (const k of seq) await evalJS(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'${k}',bubbles:true}))`);
+    const r = await evalJS(`({ unlocked: Starfall.observer.unlocked, runeVisible: !document.getElementById('observer-rune').classList.contains('hidden') })`);
+    assert.equal(r.unlocked, true);
+    assert.equal(r.runeVisible, true);
+    return true;
+  });
+
+  await check('观测者控制台：无敌 / 自动 AI / 遥测 / 满级构筑', async () => {
+    await evalJS(`Starfall.startRun('main','vanguard')`);
+    await evalJS(`document.getElementById('btn-observer').click()`);
+    assert.equal(await evalJS(`!document.getElementById('overlay-observer').classList.contains('hidden')`), true);
+    await evalJS(`document.querySelector('.obs-toggle[data-obs="god"]').click()`);
+    await evalJS(`document.querySelector('.obs-toggle[data-obs="autoPilot"]').click()`);
+    await evalJS(`document.querySelector('.obs-toggle[data-obs="telemetry"]').click()`);
+    await evalJS(`document.querySelector('.obs-pills[data-obs-group="dmgMult"] button[data-val="20"]').click()`);
+    await evalJS(`document.querySelector('.obs-action[data-action="maxBuild"]').click()`);
+    await evalJS(`document.querySelector('.obs-action[data-action="instantLevel"]').click()`);
+    const obsShot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 78 });
+    fs.writeFileSync(path.join(ROOT, 'tests', 'shot-observer.jpg'), Buffer.from(obsShot.data, 'base64'));
+    await evalJS(`document.getElementById('btn-observer-close').click()`);
+    await evalJS(`Starfall.stepManual(6, {})`);
+    const r = await evalJS(`(() => {
+      const e = Starfall.engine;
+      return {
+        assisted: e.assisted,
+        flags: e.assistFlags,
+        badge: !document.getElementById('hud-assisted').classList.contains('hidden'),
+        telemetry: !document.getElementById('telemetry-panel').classList.contains('hidden'),
+        syn: e.activeSynergies.length,
+        weapons: e.weapons.length,
+        picks: Starfall.observer.autoPicks,
+        kills: e.stats.kills,
+      };
+    })()`);
+    assert.equal(r.assisted, true);
+    assert.ok(r.flags.includes('god') && r.flags.includes('autoPilot'));
+    assert.equal(r.badge, true);
+    assert.equal(r.telemetry, true);
+    assert.ok(r.syn >= 1, '满级构筑未触发连携');
+    assert.equal(r.weapons, 6);
+    assert.ok(r.picks >= 1, '自动 AI 未自动选卡');
+    return true;
+  });
+
+  await check('辅助局与正常存档严格隔离', async () => {
+    const before = await evalJS(`({ dust: Starfall.store.get().dust, runs: Starfall.store.get().stats.runs, lb: Starfall.store.get().leaderboard.main.length, ach: Starfall.store.get().achievements.length })`);
+    await evalJS(`Starfall.observer.setFlag('god', false); Starfall.engine.player.hp = 0; Starfall.stepManual(0.05, {})`);
+    await sleep(120);
+    const after = await evalJS(`({ dust: Starfall.store.get().dust, runs: Starfall.store.get().stats.runs, lb: Starfall.store.get().leaderboard.main.length, ach: Starfall.store.get().achievements.length, resultAssisted: !document.getElementById('result-assisted').classList.contains('hidden') })`);
+    assert.deepEqual([after.dust, after.runs, after.lb, after.ach], [before.dust, before.runs, before.lb, before.ach]);
+    assert.equal(after.resultAssisted, true);
+    // 关闭协议，恢复正常入口
+    await evalJS(`Starfall.observer.disable(); Starfall.go('title')`);
+    assert.equal(await evalJS(`Starfall.observer.unlocked`), false);
     return true;
   });
 

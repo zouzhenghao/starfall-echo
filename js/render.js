@@ -82,6 +82,7 @@ export class Renderer {
     this._drawBullets(ctx, engine, view);
     this._drawEnemyBullets(ctx, engine, view);
     this._drawEffects(ctx, engine, view);
+    if (engine.observer?.flags.telemetry) this._drawObserverOverlay(ctx, engine);
     ctx.restore();
 
     // 暗角 + 低血量脉冲
@@ -192,6 +193,16 @@ export class Renderer {
         ctx.fillStyle = '#6ee7a8'; ctx.shadowColor = '#6ee7a8'; ctx.shadowBlur = 12;
         ctx.fillRect(d.x - 2, d.y - 7 + bob, 4, 14);
         ctx.fillRect(d.x - 7, d.y - 2 + bob, 14, 4);
+      } else if (d.kind === 'pod') {
+        const pulse = 1 + Math.sin(d.phase * 2) * 0.08;
+        ctx.shadowColor = '#ffcb6b'; ctx.shadowBlur = 18;
+        ctx.strokeStyle = 'rgba(255,203,107,0.55)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(d.x, d.y, 24 * pulse, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#ffcb6b';
+        ctx.beginPath(); ctx.roundRect(d.x - 10, d.y - 13 + bob, 20, 26, 6); ctx.fill();
+        ctx.fillStyle = '#121b36'; ctx.fillRect(d.x - 6, d.y - 3 + bob, 12, 6);
+        ctx.fillStyle = '#fff8e7'; ctx.font = '800 11px system-ui'; ctx.textAlign = 'center';
+        ctx.fillText('✦', d.x, d.y + 24 + bob);
       }
       ctx.restore();
     }
@@ -254,10 +265,20 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(0, 0, r + 3, 0, Math.PI * 2); ctx.stroke();
       }
       if (e.elite && !e.isBoss) {
-        ctx.strokeStyle = '#ffcb6b'; ctx.lineWidth = 1.5;
+        const affixColor = e.affix === 'shielded' ? '#5ee7ff' : e.affix === 'swift' ? '#ffcb6b'
+          : e.affix === 'volatile' ? '#ff6b8a' : e.affix === 'splitting' ? '#c78cff' : '#ffcb6b';
+        ctx.strokeStyle = affixColor; ctx.lineWidth = 1.8;
+        ctx.setLineDash(e.affix === 'shielded' && !e.affixUsed ? [] : [4, 3]);
         ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
         ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(-r, -r - 11, r * 2, 3);
-        ctx.fillStyle = '#ffcb6b'; ctx.fillRect(-r, -r - 11, r * 2 * Math.max(0, e.hp / e.maxHp), 3);
+        ctx.fillStyle = affixColor; ctx.fillRect(-r, -r - 11, r * 2 * Math.max(0, e.hp / e.maxHp), 3);
+      }
+      if (e.isBoss && e.telegraph > 0) {
+        const k = 1 - e.telegraph / 0.38;
+        ctx.strokeStyle = `rgba(255,90,120,${(0.35 + k * 0.6).toFixed(2)})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, r + 14 + (1 - k) * 46, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.restore();
     }
@@ -343,6 +364,38 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(b.x, b.y, b.radius * 0.4, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
+  }
+
+  _drawObserverOverlay(ctx, engine) {
+    const obs = engine.observer;
+    const p = engine.player;
+    const v = obs?.lastVector || { x: 0, y: 0 };
+    if (obs?.flags.autoPilot) {
+      // 决策向量
+      ctx.save();
+      ctx.strokeStyle = '#5ee7ff'; ctx.fillStyle = '#5ee7ff'; ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + v.x * 90, p.y + v.y * 90); ctx.stroke();
+      ctx.setLineDash([]);
+      const a = Math.atan2(v.y, v.x);
+      ctx.beginPath();
+      ctx.moveTo(p.x + v.x * 90, p.y + v.y * 90);
+      ctx.lineTo(p.x + v.x * 90 - Math.cos(a - 0.4) * 10, p.y + v.y * 90 - Math.sin(a - 0.4) * 10);
+      ctx.lineTo(p.x + v.x * 90 - Math.cos(a + 0.4) * 10, p.y + v.y * 90 - Math.sin(a + 0.4) * 10);
+      ctx.closePath(); ctx.fill();
+      // 威胁半径
+      ctx.strokeStyle = 'rgba(255,107,138,0.28)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(p.x, p.y, obs.threatRadius || 120, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    if (obs?.flags.god) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(94,231,255,0.45)'; ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.radius + 15 + Math.sin(engine.time * 4) * 2, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
   }
 
   _drawEffects(ctx, engine, view) {

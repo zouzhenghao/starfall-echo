@@ -2,7 +2,7 @@
 // 固定步长模拟，不依赖 DOM / Canvas，便于 Node 单测与确定性每日挑战。
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
-  ENEMIES, BOSSES, BIOMES, EVENTS,
+  ENEMIES, BOSSES, BIOMES, EVENTS, SYNERGIES, SYNERGY_MAP, BOONS, AFFIXES,
 } from './data.js';
 import { RNG, dailySeed, dailyKey } from './rng.js';
 import { talentBonuses } from './storage.js';
@@ -50,7 +50,13 @@ export class GameEngine {
     const bonus = save ? talentBonuses(save) : { hp: 0, damage: 0, move: 0, pickup: 0, luck: 0, regen: 0, reroll: 0, shield: 0 };
 
     this.time = 0;
-    this.state = 'playing'; // playing | levelup | victory | defeat
+    this.state = 'playing'; // playing | levelup | boon | victory | defeat
+    // 观测者协议（隐藏辅助）注入点
+    this.cheatDamageMult = 1;
+    this.cheatHaste = 0;
+    this.assisted = false;
+    this.assistFlags = [];
+    this.observer = null;
     this.rerolls = bonus.reroll;
     this.nextId = 1;
     this.events = [];
@@ -75,6 +81,13 @@ export class GameEngine {
     this.weapons = [{ id: this.char.startWeapon, level: 1, cd: 0.25 }];
     this.relics = {};
     this.talent = bonus;
+    this.boons = [];
+    this.boonEffects = { crit: 0, execute: 0, shieldPeriod: 12, pickupMult: 1, xpMult: 1, chrono: 0 };
+    this.knownSynergies = [];
+    this.pendingBoon = false;
+    this.boonChoices = [];
+    this.podTimer = 75;
+    this.synergyCounters = {};
     this.stats = {
       kills: 0, score: 0, dust: 0, damageDealt: 0, damageTaken: 0,
       dodges: 0, maxCombo: 0, combo: 0, comboTimer: 0,
@@ -107,6 +120,10 @@ export class GameEngine {
 
   emit(type, data = {}) { this.events.push({ type, ...data }); }
   drainEvents() { const e = this.events; this.events = []; return e; }
+  markAssist(flag) {
+    this.assisted = true;
+    if (flag && !this.assistFlags.includes(flag)) this.assistFlags.push(flag);
+  }
 
   // ---- 派生属性 ----
   relicSum(key) {
@@ -118,24 +135,43 @@ export class GameEngine {
     return s;
   }
   get damageMult() {
-    let m = this.char.damage * (1 + this.relicSum('damage') + this.talent.damage);
+    let m = this.char.damage * (1 + this.relicSum('damage') + this.talent.damage) * this.cheatDamageMult;
     if (this.relics.overdrive && this.player.hp / this.player.maxHp < 0.4) {
       m *= 1 + this.relics.overdrive * 0.45;
     }
+    if (this.boons.includes('starheart')) m *= 1.2;
     if (this.activeEvent && this.activeEvent.id === 'frenzy') m *= 1.15;
     return m;
   }
   get haste() {
-    let h = Math.min(0.62, this.relicSum('haste'));
+    let h = Math.min(0.62, this.relicSum('haste') + this.boonEffects.chrono) + this.cheatHaste;
     if (this.relics.overdrive && this.player.hp / this.player.maxHp < 0.4) h += 0.2 * this.relics.overdrive;
     if (this.activeEvent && this.activeEvent.id === 'frenzy') h += 0.35;
     return h;
   }
   get areaMult() { return this.char.area * (1 + this.relicSum('area')); }
-  get moveSpeed() { return this.char.speed * (1 + this.relicSum('move') + this.talent.move); }
-  get pickupRadius() { return 78 * (1 + this.relicSum('pickup') + this.talent.pickup) * (this.char.id === 'engineer' ? 1.4 : 1); }
-  get xpMult() { return this.char.xp * (1 + this.relicSum('xp')); }
-  get critChance() { return clamp(0.05 + this.relicSum('crit') + (this.player.critBonus > 0 ? 0.35 : 0), 0, 0.8); }
+  get moveSpeed() { return this.char.speed * (1 + this.relicSum('move') + this.talent.move + this.boonEffects.chrono * 0.4); }
+  get pickupRadius() { return 78 * (1 + this.relicSum('pickup') + this.talent.pickup) * this.boonEffects.pickupMult * (this.char.id === 'engineer' ? 1.4 : 1); }
+  get xpMult() { return this.char.xp * (1 + this.relicSum('xp')) * this.boonEffects.xpMult; }
+  get critChance() { return clamp(0.05 + this.relicSum('crit') + this.boonEffects.crit + (this.player.critBonus > 0 ? 0.35 : 0), 0, 0.9); }
+  // 把进化武器映射回基础武器 ID，便于共鸣判定
+  get activeBaseWeapons() {
+    const s = new Set();
+    for (const w of this.weapons) {
+      const def = WEAPON_MAP[w.id];
+      if (!def) continue;
+      if (def.evolved) {
+        const base = WEAPONS.find(x => x.evolveTo === def.id);
+        if (base) s.add(base.id);
+      } else s.add(w.id);
+    }
+    return s;
+  }
+  get activeSynergies() {
+    const owned = this.activeBaseWeapons;
+    return SYNERGIES.filter(s => owned.has(s.a) && owned.has(s.b));
+  }
+  hasSynergy(id) { return this.activeSynergies.some(s => s.id === id); }
   get critMult() { return 1.6 + this.relicSum('critDmg'); }
   get luckMult() { return this.char.luck * (1 + this.relicSum('luck') + this.talent.luck); }
   get biome() {
@@ -168,6 +204,7 @@ export class GameEngine {
     this._updateHazards(dt);
     this._updateTurrets(dt);
     this._updateDrops(dt);
+    this._updateSupplyPod(dt);
     this._updateEffects(dt);
     this._checkAchievementsLive();
 
@@ -185,6 +222,15 @@ export class GameEngine {
         return;
       }
     }
+    if (this.pendingBoon) {
+      this.pendingBoon = false;
+      this.boonChoices = this.rollBoons();
+      if (this.boonChoices.length) {
+        this.state = 'boon';
+        this.emit('boon', { choices: this.boonChoices });
+        return;
+      }
+    }
     if (this.pendingLevels > 0 && !this.choices.length) {
       this.choices = this.rollChoices();
       if (this.choices.length) {
@@ -195,6 +241,47 @@ export class GameEngine {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 15);
         this.stats.dust += 15;
       }
+    }
+  }
+
+  rollBoons() {
+    const owned = new Set(this.boons);
+    const pool = BOONS.filter(b => !owned.has(b.id));
+    return this.rng.shuffle(pool).slice(0, 3);
+  }
+
+  applyBoon(index) {
+    if (this.state !== 'boon') return false;
+    const b = this.boonChoices[index];
+    if (!b) return false;
+    this.boons.push(b.id);
+    const p = this.player;
+    switch (b.id) {
+      case 'starheart': p.maxHp += 40; p.hp = p.maxHp; break;
+      case 'chrono': this.boonEffects.chrono = 0.25; break;
+      case 'harvest': this.boonEffects.pickupMult = 2; this.boonEffects.xpMult = 1.35; break;
+      case 'arsenal': this.pendingLevels++; this.rerolls += 2; break;
+      case 'phaseveil': p.maxShield += 3; p.shield = p.maxShield; this.boonEffects.shieldPeriod = 6; break;
+      case 'execute': this.boonEffects.crit += 0.15; this.boonEffects.execute = 0.6; break;
+      default: break;
+    }
+    this.boonChoices = [];
+    this.state = 'playing';
+    this.emit('boonPick', { id: b.id, name: b.name });
+    return true;
+  }
+
+  // 补给舱：每 75 秒空投一次，触碰获得免费升阶与星尘
+  _updateSupplyPod(dt) {
+    this.podTimer -= dt;
+    if (this.podTimer <= 0) {
+      this.podTimer = 75;
+      const a = this.rng.range(0, Math.PI * 2), d = this.rng.range(120, 220);
+      this.drops.push({
+        x: this.player.x + Math.cos(a) * d, y: this.player.y + Math.sin(a) * d,
+        kind: 'pod', value: 25, radius: 15, phase: 0, life: 26,
+      });
+      this.emit('supply', {});
     }
   }
 
@@ -214,7 +301,7 @@ export class GameEngine {
     // 护盾按角色/遗物周期恢复
     if (p.maxShield > p.shield) {
       p.shieldTick += dt;
-      const period = this.char.id === 'vanguard' ? 8 : 12;
+      const period = this.char.id === 'vanguard' && this.boonEffects.shieldPeriod === 12 ? 8 : this.boonEffects.shieldPeriod;
       if (p.shieldTick >= period) { p.shieldTick -= period; p.shield++; }
     } else p.shieldTick = 0;
     const biome = this.biome;
@@ -351,6 +438,8 @@ export class GameEngine {
       actionCd: this.rng.range(0.6, 2.2),
       stateTimer: 0,
       elite,
+      affix: elite ? this.rng.pick(AFFIXES).id : null,
+      affixUsed: false,
       isBoss: false,
       hitCd: new Map(),
     };
@@ -483,6 +572,16 @@ export class GameEngine {
             pierce: st.pierce, bounce: st.bounce, life: 1.8, color: st.evolved ? '#ffcb6b' : '#5ee7ff',
           });
         }
+        if (this.hasSynergy('railgun')) {
+          this.synergyCounters.rail = (this.synergyCounters.rail || 0) + 1;
+          if (this.synergyCounters.rail % 4 === 0) {
+            this._spawnBullet({
+              x: p.x, y: p.y, vx: Math.cos(ang) * 320, vy: Math.sin(ang) * 320,
+              damage: damage * 1.3, radius: 7, pierce: 0, bounce: 0, life: 2.8,
+              color: '#ffd479', homing: true, aoe: 55 * this.areaMult,
+            });
+          }
+        }
         this.emit('shoot', { weapon: def.id });
         break;
       }
@@ -559,6 +658,11 @@ export class GameEngine {
           }
         }
         if (st.evolved) p.shield = Math.min(p.maxShield, p.shield + 1);
+        if (this.hasSynergy('whiteout')) {
+          for (const e of this.grid.query(p.x, p.y, r + 20, this.tmp)) {
+            if (dist2(p.x, p.y, e.x, e.y) <= (r + e.radius) ** 2) e.freeze = Math.max(e.freeze, 0.7);
+          }
+        }
         break;
       }
       case 'homing': {
@@ -603,7 +707,12 @@ export class GameEngine {
     const p = this.player;
     if (!w.phase) w.phase = 0;
     const speed = st.def.kind === 'aegis' ? 1.9 : (st.evolved ? 2.6 : 1.8 + st.lv * 0.15);
+    const prevPhase = w.phase;
     w.phase = (w.phase + dt * speed) % (Math.PI * 2);
+    if (st.def.kind === 'orbit' && w.phase < prevPhase && this.hasSynergy('eclipse')) {
+      const tgt = this._nearestEnemy(p.x, p.y, 520);
+      if (tgt) this._spawnMeteor(tgt.x, tgt.y, 58 * this.areaMult, st.damage * 2.1);
+    }
     const count = st.def.kind === 'aegis' ? (st.evolved ? 3 : st.lv) : st.count;
     const r = st.def.kind === 'aegis' ? 48 : (st.radius || 62);
     w.points = [];
@@ -635,10 +744,14 @@ export class GameEngine {
           t.cd = Math.max(0.18, st.cooldown * 1.15);
           const a = Math.atan2(target.y - t.y, target.x - t.x);
           t.angle = a;
+          const beehive = this.hasSynergy('beehive');
+          const useMissile = beehive && (this.synergyCounters.turret = (this.synergyCounters.turret || 0) + 1) % 2 === 0;
           this._spawnBullet({
-            x: t.x, y: t.y, vx: Math.cos(a) * 500, vy: Math.sin(a) * 500,
-            damage: st.damage, radius: 5, pierce: st.pierce, bounce: 0, life: 1.5,
-            color: st.evolved ? '#ffcb6b' : '#a78bfa',
+            x: t.x, y: t.y, vx: Math.cos(a) * (useMissile ? 330 : 500), vy: Math.sin(a) * (useMissile ? 330 : 500),
+            damage: st.damage * (useMissile ? 1.25 : 1), radius: useMissile ? 7 : 5,
+            pierce: st.pierce, bounce: 0, life: useMissile ? 2.6 : 1.5,
+            color: useMissile ? '#ffd479' : (st.evolved ? '#ffcb6b' : '#a78bfa'),
+            homing: useMissile, aoe: useMissile ? 46 * this.areaMult : 0,
           });
         } else t.cd = 0.2;
       }
@@ -728,10 +841,20 @@ export class GameEngine {
       crit = true;
       dmg *= this.critMult;
     }
+    if (this.boonEffects.execute && e.hp / e.maxHp < 0.3) dmg *= 1 + this.boonEffects.execute;
+    if (e.affix === 'shielded' && !e.affixUsed) { e.affixUsed = true; dmg *= 0.5; }
     dmg = Math.max(1, dmg);
     e.hp -= dmg;
     e.flash = 0.1;
     this.stats.damageDealt += dmg;
+    if ((source === 'arc' || source === 'stormgrid') && e.freeze > 0 && this.hasSynergy('superconduct')) {
+      const scKey = 'sc:' + e.id;
+      if (this.time - (this._damageMap.get(scKey) || -10) > 0.8) {
+        this._damageMap.set(scKey, this.time);
+        this._explosion(e.x, e.y, 76 * this.areaMult, dmg * 0.75, '#9be9ff');
+        for (const o of this.grid.query(e.x, e.y, 90, this.tmp)) o.freeze = Math.max(o.freeze, 0.5);
+      }
+    }
     if (this.save?.settings?.dmg !== false && (crit || e.isBoss || this.rng.chance(0.35))) {
       this.effects.push({
         kind: 'text', x: e.x + this.rng.range(-8, 8), y: e.y - e.radius,
@@ -785,11 +908,25 @@ export class GameEngine {
         c.hp = c.maxHp = Math.max(8, Math.round(12 * this.hpScale));
       }
     }
+    // 精英词缀与连携死亡效果
+    if (e.affix === 'volatile') this._explosion(e.x, e.y, 76, e.damage * 1.6, '#ff6b8a');
+    if (source === 'burn' && this.hasSynergy('firestorm')) this._explosion(e.x, e.y, 52, 26 * this.damageMult, '#ff9c5e');
+    if (this.hasSynergy('soulharvest') && this.vortexes.some(v => dist2(v.x, v.y, e.x, e.y) < v.radius ** 2)) {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+    }
+    if (e.affix === 'splitting' && this.enemies.length < 210) {
+      for (let i = 0; i < 2; i++) {
+        const c = this._spawnEnemy('drifter');
+        c.x = e.x + (i ? 16 : -16); c.y = e.y;
+        c.hp = c.maxHp = Math.max(10, Math.round(16 * this.hpScale));
+      }
+    }
     if (e.isBoss) {
       this.stats.bossesKilled++;
       const idx = this.bossSchedule.findIndex(b => b.id === e.type);
       if (idx >= 0) this.bossSchedule[idx].defeated = true;
       this.boss = null;
+      this.pendingBoon = true;
       this.emit('bossDefeat', { boss: e });
     }
   }
@@ -812,7 +949,7 @@ export class GameEngine {
       const dx = p.x - e.x, dy = p.y - e.y;
       const d = Math.hypot(dx, dy) || 1;
       const ux = dx / d, uy = dy / d;
-      let spd = e.speed * slowFactor;
+      let spd = e.speed * slowFactor * (e.affix === 'swift' ? 1.35 : 1);
       e.actionCd -= dt;
 
       switch (e.behavior) {
@@ -901,7 +1038,9 @@ export class GameEngine {
       this.effects.push({ kind: 'nova', x: b.x, y: b.y, radius: 180, color: b.color, life: 0.45, maxLife: 0.45 });
       this.emit('bossPhase', { boss: b, phase: newPhase });
     }
+    if (b.actionCd <= 0.38 && b.actionCd > 0) b.telegraph = Math.min(0.38, b.actionCd);
     if (b.actionCd > 0) return;
+    b.telegraph = 0;
     const baseCd = Math.max(0.75, 1.9 - (b.phase - 1) * 0.35);
     b.actionCd = baseCd;
     const pattern = b.pattern;
@@ -962,6 +1101,7 @@ export class GameEngine {
               bounce: 0, life: 1.5, color: '#5ee7ff',
             });
             this.effects.push({ kind: 'explosion', x: b.x, y: b.y, radius: 18, color: '#5ee7ff', life: 0.16, maxLife: 0.16 });
+            if (this.hasSynergy('aegisbreak')) this._explosion(b.x, b.y, 92 * this.areaMult, aegisSt.damage * 1.6, '#79e6ff');
             break;
           }
         }
@@ -1009,7 +1149,11 @@ export class GameEngine {
           e.x += (dx / d) * v.pull * dt * (1 - d / (v.radius + 40));
           e.y += (dy / d) * v.pull * dt * (1 - d / (v.radius + 40));
         }
-        if (v.tick <= 0) this._damageEnemy(e, v.damage, { critable: false });
+        if (v.tick <= 0) {
+          if (this.hasSynergy('firestorm')) e.burn = Math.max(e.burn, 2.2);
+          if (this.hasSynergy('soulharvest')) v.bonus = Math.min(1.5, (v.bonus || 0) + 0.04);
+          this._damageEnemy(e, v.damage * (1 + (v.bonus || 0)), { critable: false });
+        }
       }
       if (v.tick <= 0) v.tick = 0.25;
       alive.push(v);
@@ -1047,6 +1191,7 @@ export class GameEngine {
     const alive = [];
     for (const d of this.drops) {
       d.phase += dt * 3;
+      if (d.life !== undefined) { d.life -= dt; if (d.life <= 0) continue; }
       const dx = p.x - d.x, dy = p.y - d.y;
       const dist = Math.hypot(dx, dy);
       if (dist < pr) {
@@ -1058,6 +1203,13 @@ export class GameEngine {
         if (d.kind === 'xp') this._gainXp(d.value);
         else if (d.kind === 'dust') { this.stats.dust += d.value; }
         else if (d.kind === 'heal') { p.hp = Math.min(p.maxHp, p.hp + d.value); this.effects.push({ kind: 'text', x: p.x, y: p.y - 28, text: `+${d.value}`, color: '#6ee7a8', life: 0.55, maxLife: 0.55 }); }
+        else if (d.kind === 'pod') {
+          p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.35));
+          this.stats.dust += d.value;
+          this.pendingLevels++;
+          this._explosion(d.x, d.y, 70, 0, '#ffcb6b');
+          this.emit('supplyOpen', { dust: d.value });
+        }
         continue;
       }
       alive.push(d);
@@ -1204,7 +1356,17 @@ export class GameEngine {
     this.choices = [];
     this.pendingLevels = Math.max(0, this.pendingLevels - 1);
     this.state = 'playing';
+    this._checkNewSynergies();
     return true;
+  }
+
+  _checkNewSynergies() {
+    for (const s of this.activeSynergies) {
+      if (!this.knownSynergies.includes(s.id)) {
+        this.knownSynergies.push(s.id);
+        this.emit('synergy', { synergy: s });
+      }
+    }
   }
 
   reroll() {
@@ -1235,10 +1397,15 @@ export class GameEngine {
       evolutions: this.stats.evolutions,
       maxCombo: this.stats.maxCombo,
       damageDealt: Math.round(this.stats.damageDealt),
+      dps: Math.round(this.stats.damageDealt / Math.max(1, this.time)),
       dodges: this.stats.dodges,
       noHit3: this.stats.damageTaken === 0 && this.time >= 180,
       weapons: this.weapons.map(w => w.id),
       relics: { ...this.relics },
+      synergies: this.activeSynergies.map(s => s.id),
+      boons: [...this.boons],
+      assisted: this.assisted,
+      assistFlags: [...this.assistFlags],
     };
   }
 }
