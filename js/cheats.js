@@ -41,13 +41,20 @@ export const SMOOTH_LEVELS = [
   { name: '丝滑', omega: 1.8, response: 8,  spring: 7,  throttleResp: 4.5 },
 ];
 
-// 一键场景预设
+// 一键场景预设（界面文案全部使用通俗中文）
 export const OBSERVER_PRESETS = {
-  sightseeing: { name: '观光', desc: '无敌 + 自动 AI + 全域牵引 + 丝滑走位' },
-  farming:     { name: '刷尘', desc: '自动 AI + 20× 伤害 + 4× 攻速 + 4× 速度' },
-  stress:      { name: '压测', desc: '激进 AI + 8× 速度 + 遥测全开' },
-  cinematic:   { name: '电影', desc: '相位冻结 + 丝滑 AI + 无敌' },
-  reset:       { name: '复位', desc: '关闭全部辅助能力' },
+  sightseeing: { name: '无敌观光', desc: '自动游玩 + 无敌 + 自动拾取 + 丝滑走位' },
+  farming:     { name: '爽快刷尘', desc: '自动游玩 + 20× 伤害 + 4× 攻速 + 4× 速度' },
+  stress:      { name: '极限压测', desc: '主动 AI + 8× 速度 + 调试信息' },
+  cinematic:   { name: '电影镜头', desc: '敌人减速 + 丝滑 AI + 无敌' },
+  reset:       { name: '全部关闭', desc: '关闭全部辅助能力' },
+};
+
+// 辅助标记的用户可读名称
+export const FLAG_LABELS = {
+  god: '无敌', infDodge: '无限闪避', autoPilot: '自动游玩', autoUlt: '自动大招',
+  telemetry: '调试信息', magnet: '自动拾取', critForce: '必暴击',
+  timeFreeze: '敌人减速', shieldLoop: '无限护盾', microPhase: '极限闪避辅助',
 };
 
 export class ObserverProtocol {
@@ -166,6 +173,30 @@ export class ObserverProtocol {
     return `已套用「${OBSERVER_PRESETS[name].name}」预设`;
   }
 
+  // 一键自动游玩：同时开关自动走位与自动大招，避免用户再找第二项
+  setAutoPilot(on) {
+    this.setFlag('autoPilot', !!on);
+    this.setFlag('autoUlt', !!on);
+    return on ? '自动游玩已开启（含自动选卡与自动大招）' : '自动游玩已关闭';
+  }
+
+  // 自动游玩遇到星环商船时自行挑选性价比最高的一项并离场，避免托管卡在商店
+  autoShop(engine) {
+    if (!engine || engine.state !== 'shop' || !engine.shopChoices.length) return false;
+    const priority = { buy_evolve: 100, buy_heal: engine.player.hp < engine.player.maxHp * 0.6 ? 95 : 40, buy_relic_epic: 82, buy_relic_rare: 70, buy_weapon: 65, buy_reroll: 35 };
+    let best = -1, bestScore = -Infinity;
+    for (let i = 0; i < engine.shopChoices.length; i++) {
+      const o = engine.shopChoices[i];
+      if (engine.stats.dust < o.price) continue;
+      const score = (priority[o.id] || 50) - o.price * 0.18;
+      if (score > bestScore) { bestScore = score; best = i; }
+    }
+    if (best >= 0) engine.buyShop(best);
+    if (engine.state === 'shop') engine.closeShop();
+    engine.markAssist('autoShop');
+    return true;
+  }
+
   // 每步注入引擎：所有生效能力都会为本局打上永久辅助标记
   syncEngine(engine, dt) {
     if (!engine) return;
@@ -190,6 +221,8 @@ export class ObserverProtocol {
     engine.cheatCrit = this.flags.critForce ? 1 : 0;
     engine.cheatMagnet = this.flags.magnet ? 40 : 0;
     engine.enemyTimeScale = this.flags.timeFreeze ? 0.16 : 1;
+    // 完美闪避反击是手动操作的奖励，自动游玩 AI 不额外清屏，保持原有躲避手感与观赏性
+    engine.allowPerfectDodge = !this.flags.autoPilot;
     for (const f of used) engine.markAssist(f);
     if (this.flags.autoPilot) engine.markAssist('autoPilot');
     if (this.flags.telemetry) engine.markAssist('telemetry');
@@ -198,6 +231,21 @@ export class ObserverProtocol {
   // 构筑感知选卡：进化 > 可凑连携 > 进化材料遗物 > 新武器 > 稀有度
   autoChoose(engine) {
     if (!engine) return false;
+    if (engine.state === 'shop') return this.autoShop(engine);
+    if (engine.state === 'eventChoice') {
+      const list = engine.eventChoices || [];
+      if (!list.length) return false;
+      // 优先保命与进化，其次稳定收益
+      let best = 0, bestScore = -Infinity;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        const score = (c.weight || 50) + (engine.player.hp / engine.player.maxHp < 0.4 && c.heal ? 60 : 0);
+        if (score > bestScore) { bestScore = score; best = i; }
+      }
+      const ok = engine.applyEventChoice(best);
+      if (ok) this.autoPicks++;
+      return ok;
+    }
     if (engine.state === 'levelup') {
       const list = engine.choices;
       if (!list.length) return false;

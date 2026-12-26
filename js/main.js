@@ -6,7 +6,7 @@ import { InputManager } from './input.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
 import { createStore, talentCost } from './storage.js';
-import { ObserverProtocol } from './cheats.js';
+import { ObserverProtocol, FLAG_LABELS } from './cheats.js';
 
 const $ = sel => document.querySelector(sel);
 const store = createStore();
@@ -16,7 +16,7 @@ const observer = new ObserverProtocol({
     const flash = $('#observer-flash');
     flash.classList.remove('hidden');
     setTimeout(() => flash.classList.add('hidden'), 1200);
-    ui.toast('◈ 观测者协议已激活 · 输入协议暗号可随时呼出控制台', 3800);
+    ui.toast('✦ 自动游玩已解锁 · 按 ~ 或点右上角符文随时打开', 3800);
     syncObserverVisibility();
   },
   onToast: msg => ui.toast(msg),
@@ -113,10 +113,20 @@ function toggleObserverPanel(fromTitle = false) {
   observerPanelOpen = willOpen;
   ui.showOverlay('overlay-observer', observerPanelOpen);
   if (observerPanelOpen) {
-    if (fromTitle) $('#observer-status').textContent = '协议已解锁 · 进入战斗后可注入指令';
-    else observer.syncEngine(engine, 0);
+    // 每次打开默认回到简洁视图，高级调校按需展开
+    $('#obs-advanced').classList.add('hidden');
+    $('#btn-obs-advanced').setAttribute('aria-expanded', 'false');
+    $('#btn-obs-advanced span').textContent = '展开 ›';
+    if (!fromTitle) observer.syncEngine(engine, 0);
     refreshObserverPanel();
   }
+}
+function assistStatusText() {
+  if (!engine) return '进入战斗后即可开启自动游玩';
+  if (!engine.assisted) return '辅助待命 · 点上方按钮开启自动游玩';
+  const labels = engine.assistFlags.map(f =>
+    FLAG_LABELS[f] || f.replace(/^dmg×/, '伤害 ×').replace(/^rate×/, '攻速 ×').replace(/^console:/, '指令：'));
+  return '已开启：' + labels.slice(0, 4).join('、') + (labels.length > 4 ? ' 等' : '');
 }
 function refreshObserverPanel() {
   document.querySelectorAll('.obs-toggle').forEach(b => {
@@ -132,13 +142,23 @@ function refreshObserverPanel() {
     });
   });
   document.querySelectorAll('.obs-preset').forEach(b => b.classList.remove('active'));
-  if (!observerPanelOpen) return;
-  $('#observer-status').textContent = engine
-    ? `辅助标记：${engine.assisted ? engine.assistFlags.join(' / ') || '已激活' : '待命'}`
-    : '协议已解锁 · 进入战斗后可注入指令';
+  $('#observer-status').textContent = assistStatusText();
 }
+$('#btn-obs-advanced').addEventListener('click', () => {
+  const el = $('#obs-advanced');
+  const open = el.classList.contains('hidden');
+  el.classList.toggle('hidden', !open);
+  $('#btn-obs-advanced').setAttribute('aria-expanded', String(open));
+  $('#btn-obs-advanced span').textContent = open ? '收起 ›' : '展开 ›';
+});
 document.querySelectorAll('.obs-toggle').forEach(b => b.addEventListener('click', () => {
-  observer.setFlag(b.dataset.obs, !observer.flags[b.dataset.obs]);
+  if (b.classList.contains('obs-hero')) {
+    const on = !observer.flags.autoPilot;
+    observer.setAutoPilot(on);
+    ui.toast('✦ ' + (on ? '自动游玩已开启' : '自动游玩已关闭'), 1600);
+  } else {
+    observer.setFlag(b.dataset.obs, !observer.flags[b.dataset.obs]);
+  }
   if (engine) observer.syncEngine(engine, 0);
   refreshObserverPanel();
 }));
@@ -300,7 +320,7 @@ function startRun(mode = currentMode, charId = selectedChar) {
 }
 
 function togglePause(force) {
-  if (!engine || observerPanelOpen || ['victory', 'defeat', 'levelup', 'boon', 'shop'].includes(engine.state)) return;
+  if (!engine || observerPanelOpen || ['victory', 'defeat', 'levelup', 'boon', 'shop', 'eventChoice'].includes(engine.state)) return;
   paused = force === undefined ? !paused : force;
   ui.showOverlay('overlay-pause', paused);
   if (paused) { $('#pause-build').classList.add('hidden'); $('#pause-quick-settings').classList.add('hidden'); }
@@ -387,7 +407,7 @@ input.onAction(k => {
     if (k === '1' || k === '2' || k === '3') buyShop(Number(k) - 1);
     return;
   }
-  if (engine.state === 'levelup' || engine.state === 'boon') {
+  if (engine.state === 'levelup' || engine.state === 'boon' || engine.state === 'eventChoice') {
     if (k === '1' || k === '2' || k === '3') pickChoice(Number(k) - 1);
     if (k === 'r' && engine.state === 'levelup') doReroll();
   }
@@ -414,7 +434,8 @@ $('#btn-shop-skip').addEventListener('click', closeShop);
 function pickChoice(idx) {
   if (!engine) return;
   const ok = engine.state === 'levelup' ? engine.applyChoice(idx)
-    : engine.state === 'boon' ? engine.applyBoon(idx) : false;
+    : engine.state === 'boon' ? engine.applyBoon(idx)
+    : engine.state === 'eventChoice' ? engine.applyEventChoice(idx) : false;
   if (ok) {
     sound.play('select');
     ui.showOverlay('overlay-levelup', false);
@@ -432,6 +453,14 @@ function doReroll() {
 function renderLevelUp() {
   const boon = engine.state === 'boon';
   ui.renderChoices(boon ? engine.boonChoices : engine.choices, pickChoice, engine.rerolls, doReroll, boon);
+  ui.showOverlay('overlay-levelup', true);
+  input.setEnabled(false);
+  input.reset();
+}
+function renderEventChoice(ev) {
+  ui.renderChoices(engine.eventChoices, pickChoice, 0, null, false, {
+    tag: '星域奇遇', title: ev.name, desc: ev.desc, dust: engine.stats.dust,
+  });
   ui.showOverlay('overlay-levelup', true);
   input.setEnabled(false);
   input.reset();
@@ -551,6 +580,25 @@ function consumeEvents() {
       case 'boonPick':
         ui.toast(`♛ 星环祝福：${ev.name}`, 2200);
         break;
+      case 'eventChoice':
+        if (observer.flags.autoPilot && observer.autoChoose(engine)) {
+          sound.play('select');
+          break;
+        }
+        sound.play('event');
+        renderEventChoice(ev.event);
+        break;
+      case 'eventPicked':
+        ui.toast(`✧ ${ev.event} · ${ev.icon} ${ev.name}`, 2300);
+        break;
+      case 'perfectDodge':
+        sound.play('evolve');
+        vibrate([14, 18, 24]);
+        ui.toast('↯ 极限闪避 · 回响反击！', 1400);
+        break;
+      case 'shopRefund':
+        ui.toast(`⚖ ${ev.reason}，已退还星尘`, 1800);
+        break;
       case 'synergy':
         sound.play('evolve');
         ui.toast(`❅ 武器连携：${ev.synergy.icon} ${ev.synergy.name}`, 2600);
@@ -563,6 +611,11 @@ function consumeEvents() {
         ui.toast('⚖ 星环商船抵达，拾取紫色信标进行交易', 2600);
         break;
       case 'shop':
+        if (observer.flags.autoPilot) {
+          observer.autoShop(engine);
+          ui._lastBuildKey = null; ui._lastSynKey = null;
+          break;
+        }
         sound.play('event');
         ui.renderShop(engine, buyShop, closeShop);
         input.setEnabled(false);
@@ -710,24 +763,27 @@ window.Starfall = {
   stepManual: (seconds, vec = { x: 0, y: 0 }) => {
     if (!engine) return;
     for (let i = 0; i < seconds * 60; i++) {
-      if (engine.state === 'levelup' || engine.state === 'boon') {
+      if (engine.state === 'levelup' || engine.state === 'boon' || engine.state === 'eventChoice') {
         engine.drainEvents();
         if (observer.flags.autoPilot) observer.autoChoose(engine);
         else if (engine.state === 'levelup') engine.applyChoice(0);
-        else engine.applyBoon(0);
+        else if (engine.state === 'boon') engine.applyBoon(0);
+        else engine.applyEventChoice(0);
       }
       if (engine.state !== 'playing') break;
       observer.syncEngine(engine, 1 / 60);
       const auto = observer.flags.autoPilot ? observer.autoInput(engine, 1 / 60) : null;
       engine.step(1 / 60, auto || { ...vec, dodge: input.consumeDodge() });
-      // 自动化推进时自动选择升级/祝福，避免弹层阻塞；其余事件照常交给 UI/音效
+      // 自动化推进时自动选择升级/祝福/奇遇/商船，避免弹层阻塞；其余事件照常交给 UI/音效
       const evs = engine.drainEvents();
-      const choiceEv = evs.find(e => e.type === 'levelup' || e.type === 'boon');
+      const choiceEv = evs.find(e => e.type === 'levelup' || e.type === 'boon' || e.type === 'eventChoice' || e.type === 'shop');
       if (choiceEv) {
         if (observer.flags.autoPilot) observer.autoChoose(engine);
         else if (choiceEv.type === 'levelup') engine.applyChoice(0);
-        else engine.applyBoon(0);
-        engine.events.push(...evs.filter(e => e.type !== 'levelup' && e.type !== 'boon'));
+        else if (choiceEv.type === 'boon') engine.applyBoon(0);
+        else if (choiceEv.type === 'eventChoice') engine.applyEventChoice(0);
+        else engine.closeShop();
+        engine.events.push(...evs.filter(e => e.type !== 'levelup' && e.type !== 'boon' && e.type !== 'eventChoice'));
       } else {
         engine.events.push(...evs);
       }

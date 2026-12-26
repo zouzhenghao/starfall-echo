@@ -228,6 +228,8 @@ export const ACHIEVEMENTS = [
   { id: 'contractAll', name: '契约圆满', desc: '单局完成全部 3 项回响契约', icon: '❖' },
   { id: 'endless15', name: '不灭星潮', desc: '无尽模式存活 15 分钟', icon: '∞' },
   { id: 'merchant', name: '星环常客', desc: '在星环商船完成 1 次交易', icon: '⚖' },
+  { id: 'perfect10', name: '毫厘之间', desc: '单局触发 10 次极限闪避反击', icon: '↯' },
+  { id: 'event5', name: '星域抉择', desc: '单局完成 5 次星域奇遇', icon: '✧' },
 ];
 
 export const MODE_NAMES = { main: '远征模式', endless: '无尽星潮', daily: '每日回响' };
@@ -318,7 +320,65 @@ export const CONTRACTS = [
   { id: 'boon1', name: '星环授勋', icon: '♛', desc: '获得 1 道星环祝福', track: 'boons', goal: 1, reward: { dust: 90, reroll: 1 } },
   { id: 'synergy2', name: '双协奏鸣', icon: '❅', desc: '同时激活 2 组武器连携', track: 'synergies', goal: 2, reward: { dust: 110, heal: 25 } },
 ];
-export const VERSION = '1.4.0';
+// 星域奇遇：每隔约 105 秒出现一次三选一，选项带有明确的收益与代价
+export const EVENT_CHOICES = [
+  {
+    id: 'wreckage', name: '漂浮残骸', icon: '⚙',
+    desc: '一艘旧远征舰在星环里缓缓旋转，舱门还亮着微光。',
+    options: [
+      { name: '拆解回收', icon: '✦', desc: '立刻获得 90 星尘', dust: 90, weight: 70 },
+      { name: '抽取核心', icon: '⚡', desc: '星能充满、伤害永久 +8%，但失去 18 点生命', energy: 100, damagePct: 0.08, hpLoss: 18, weight: 82 },
+      { name: '谨慎搜刮', icon: '⛨', desc: '护盾充满并获得 1 次升级重抽', shieldFull: true, reroll: 1, weight: 64 },
+    ],
+  },
+  {
+    id: 'oasis', name: '星尘绿洲', icon: '✧',
+    desc: '一片澄澈的星尘云在真空里静静涌动，像一处短暂的避风港。',
+    options: [
+      { name: '汲取星尘', icon: '♥', desc: '生命回满并获得 60 星尘', healFull: true, dust: 60, weight: 74 },
+      { name: '超频共鸣', icon: '»', desc: '攻速永久 +10%、伤害 +6%，但引来 3 只精英', hastePct: 0.1, damagePct: 0.06, eliteWave: 3, weight: 84 },
+      { name: '静默冥想', icon: '⌅', desc: '经验获取永久 +15%，并获得 1 次免费升阶', xpPct: 0.15, pendingLevel: 1, weight: 72 },
+    ],
+  },
+  {
+    id: 'caravan', name: '裂隙商队', icon: '⚖',
+    desc: '一支来历不明的拾荒商队从裂隙里驶出，只肯交易，不问来处。',
+    options: [
+      { name: '以物易物', icon: '◈', desc: '花费 50 星尘，获得一件稀有及以上遗物', dustCost: 50, addRelic: 'rare', weight: 80 },
+      { name: '紧急套现', icon: '✦', desc: '获得 140 星尘，但失去 20% 当前生命', dust: 140, hpLossPct: 0.2, weight: 70 },
+      { name: '平安放行', icon: '↻', desc: '获得 1 次重抽与 30 点星能', reroll: 1, energy: 30, weight: 58 },
+    ],
+  },
+  {
+    id: 'altar', name: '回响祭坛', icon: '◉',
+    desc: '古老的星环祭坛仍在低鸣，似乎愿意为报酬改写你的回响。',
+    options: [
+      { name: '献祭生命', icon: '▲', desc: '失去 25 点生命，全武器伤害永久 +12%', hpLoss: 25, damagePct: 0.12, weight: 86 },
+      { name: '献祭星尘', icon: '⛨', desc: '花费 80 星尘，护盾上限 +2 并立即充满', dustCost: 80, maxShield: 2, shieldFull: true, weight: 70 },
+      { name: '祈祷回响', icon: '♥', desc: '生命与护盾回满', healFull: true, shieldFull: true, weight: 66 },
+    ],
+  },
+  {
+    id: 'beacon', name: '深渊信标', icon: '✴',
+    desc: '一枚失控的信标在近处闪烁，内核的能量随时可能倾泻而出。',
+    options: [
+      { name: '引爆信标', icon: '☄', desc: '清剿周围普通异体、+50 星尘，但自身受到 12 点伤害', clearNear: true, dust: 50, hpLoss: 12, weight: 76 },
+      { name: '解析信标', icon: '➤', desc: '移速永久 +8%、拾取范围永久 +30%', movePct: 0.08, pickupPct: 0.3, weight: 72 },
+      { name: '封存信标', icon: '✧', desc: '获得 1 次免费升阶与 50 点星能', pendingLevel: 1, energy: 50, weight: 70 },
+    ],
+  },
+  {
+    id: 'corridor', name: '时间回廊', icon: '⌛',
+    desc: '空间在这里折出一条细长的走廊，尽头隐约能看见下一个星域。',
+    options: [
+      { name: '加速跃迁', icon: '➤', desc: '时间前进 45 秒并获得 80 星尘', skipTime: 45, dust: 80, weight: 74 },
+      { name: '逆转损伤', icon: '♥', desc: '生命回满并补满护盾', healFull: true, shieldFull: true, weight: 72 },
+      { name: '稳定航行', icon: '◈', desc: '伤害永久 +5%、攻速永久 +5%', damagePct: 0.05, hastePct: 0.05, weight: 76 },
+    ],
+  },
+];
+
+export const VERSION = '1.5.0';
 
 // 星环商船：每 150 秒空投信标，拾取后以本局星尘交易
 export const SHIP_OFFERS = [

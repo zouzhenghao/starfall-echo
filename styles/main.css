@@ -478,8 +478,29 @@ b { font-weight: 700; }
 .observer-kicker {
   font: 700 10px/1 ui-monospace, Consolas, monospace; letter-spacing: .22em; color: var(--cyan);
 }
-.observer-head h2 { margin: 8px 0 4px; font-size: 22px; letter-spacing: .12em; color: #eafcff; }
+.observer-head h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: .08em; color: #eafcff; }
 .observer-head p { margin: 0; font-size: 11px; color: #9db5d6; line-height: 1.6; }
+.observer-main { margin-bottom: 10px; }
+.obs-hero {
+  width: 100%; padding: 13px 14px; margin-bottom: 9px; gap: 10px;
+  border-radius: 14px; border: 1.5px solid rgba(94, 231, 255, .5);
+  background: linear-gradient(120deg, rgba(20, 52, 82, .92), rgba(30, 24, 66, .92));
+  box-shadow: 0 0 24px rgba(94, 231, 255, .14);
+}
+.obs-hero .hero-ico { font-size: 26px; line-height: 1; color: var(--cyan); }
+.obs-hero .hero-txt { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.obs-hero .hero-txt strong { font-size: 16px; color: #fff; letter-spacing: .04em; }
+.obs-hero .hero-txt small { font-size: 11px; color: #a8c8e8; font-weight: 600; }
+.obs-hero.on { border-color: var(--cyan); background: linear-gradient(120deg, rgba(28, 96, 126, .95), rgba(48, 38, 100, .95)); box-shadow: 0 0 30px rgba(94, 231, 255, .32); }
+.obs-hero em { font: 800 11px ui-monospace, Consolas, monospace; padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,.08); }
+.obs-hero.on em { background: rgba(94, 231, 255, .22); color: #d8fbff; }
+.obs-advanced-toggle {
+  width: 100%; padding: 10px 12px; border-radius: 11px; font-size: 12px; font-weight: 700;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(126,168,255,.2); color: #a8c4e6;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.obs-advanced-toggle span { color: var(--cyan); }
+.observer-advanced { margin-top: 11px; padding-top: 4px; border-top: 1px solid rgba(94,231,255,.12); }
 .observer-section { margin-bottom: 13px; }
 .observer-label {
   font: 700 10px/1 ui-monospace, Consolas, monospace; letter-spacing: .16em;

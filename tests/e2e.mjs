@@ -303,12 +303,18 @@ try {
     return true;
   });
 
-  await check('观测者控制台：无敌 / 自动 AI / 遥测 / 满级构筑', async () => {
+  await check('自动游玩主按钮 / 高级折叠 / 遥测 / 满级构筑', async () => {
     await evalJS(`Starfall.startRun('main','vanguard')`);
     await evalJS(`document.getElementById('btn-observer').click()`);
     assert.equal(await evalJS(`!document.getElementById('overlay-observer').classList.contains('hidden')`), true);
+    assert.equal(await evalJS(`document.getElementById('obs-advanced').classList.contains('hidden')`), true, '高级区应默认折叠');
+    // 一键自动游玩应同时开启走位与自动大招
+    await evalJS(`document.querySelector('.obs-hero[data-obs="autoPilot"]').click()`);
+    assert.equal(await evalJS(`Starfall.observer.flags.autoPilot && Starfall.observer.flags.autoUlt`), true);
+    assert.equal(await evalJS(`document.querySelector('.obs-hero').classList.contains('on')`), true);
     await evalJS(`document.querySelector('.obs-toggle[data-obs="god"]').click()`);
-    await evalJS(`document.querySelector('.obs-toggle[data-obs="autoPilot"]').click()`);
+    await evalJS(`document.getElementById('btn-obs-advanced').click()`);
+    assert.equal(await evalJS(`!document.getElementById('obs-advanced').classList.contains('hidden')`), true);
     await evalJS(`document.querySelector('.obs-toggle[data-obs="telemetry"]').click()`);
     await evalJS(`document.querySelector('.obs-pills[data-obs-group="dmgMult"] button[data-val="20"]').click()`);
     await evalJS(`document.querySelector('.obs-action[data-action="maxBuild"]').click()`);
@@ -340,16 +346,19 @@ try {
     return true;
   });
 
-  await check('观测者 v2 预设、策略档位与平滑度', async () => {
+  await check('观测者预设、策略档位与中文状态提示', async () => {
+    await evalJS(`document.getElementById('btn-observer').click()`);
     await evalJS(`document.querySelector('.obs-preset[data-preset="cinematic"]').click()`);
     const r = await evalJS(`(() => { const o=Starfall.observer; return { freeze:o.flags.timeFreeze, smooth:o.flags.smoothness, god:o.flags.god, status:document.getElementById('observer-status').textContent }; })()`);
     assert.equal(r.freeze, true);
     assert.equal(r.smooth, 4);
     assert.equal(r.god, true);
+    assert.ok(r.status.includes('已开启') && !r.status.includes('console:'), '状态应显示中文易懂提示');
     await evalJS(`document.querySelector('.obs-pills[data-obs-group="aiProfile"] button[data-val="harvest"]').click()`);
     assert.equal(await evalJS(`Starfall.observer.flags.aiProfile`), 'harvest');
     await evalJS(`document.querySelector('.obs-preset[data-preset="reset"]').click()`);
     assert.equal(await evalJS(`Starfall.observer.flags.timeFreeze`), false);
+    await evalJS(`document.getElementById('btn-observer-close').click()`);
     return true;
   });
 
@@ -431,6 +440,59 @@ try {
     assert.equal(r.hidden, false);
     assert.ok(r.badge.includes('噩梦'));
     await evalJS(`Starfall.store.update(s => s.settings.difficulty = 'normal'); Starfall.go('title')`);
+    return true;
+  });
+
+  await check('星域奇遇三选一面板与效果', async () => {
+    await evalJS(`Starfall.startRun('main','ranger')`);
+    await sleep(80);
+    const before = await evalJS(`(() => {
+      const e = Starfall.engine;
+      e._triggerEventChoice();
+      Starfall.consumeEvents();
+      return {
+        state: e.state,
+        title: document.getElementById('levelup-title').textContent,
+        tag: document.getElementById('levelup-tag').textContent,
+        cards: document.querySelectorAll('#upgrade-cards [data-pick]').length,
+        rerollHidden: document.getElementById('btn-reroll').classList.contains('hidden'),
+        overlay: !document.getElementById('overlay-levelup').classList.contains('hidden'),
+      };
+    })()`);
+    assert.equal(before.state, 'eventChoice');
+    assert.equal(before.tag, '星域奇遇');
+    assert.equal(before.cards, 3);
+    assert.equal(before.rerollHidden, true);
+    assert.equal(before.overlay, true);
+    const after = await evalJS(`(() => {
+      document.querySelector('#upgrade-cards [data-pick]:not([disabled])').click();
+      return { state: Starfall.engine.state, choices: Starfall.engine.stats.eventChoices, overlay: document.getElementById('overlay-levelup').classList.contains('hidden') };
+    })()`);
+    assert.equal(after.state, 'playing');
+    assert.equal(after.choices, 1);
+    assert.equal(after.overlay, true);
+    return true;
+  });
+
+  await check('自动游玩遇商船与奇遇不卡面板', async () => {
+    await evalJS(`Starfall.observer.unlock(); Starfall.observer.setAutoPilot(true); Starfall.startRun('main','ranger')`);
+    await sleep(80);
+    const r = await evalJS(`(() => {
+      const e = Starfall.engine;
+      e.stats.dust = 300;
+      e.openShop();
+      Starfall.consumeEvents();
+      const shopState = e.state;
+      const shopHidden = document.getElementById('overlay-shop').classList.contains('hidden');
+      e._triggerEventChoice();
+      Starfall.consumeEvents();
+      return { shopState, shopHidden, eventState: e.state, picks: e.stats.eventChoices };
+    })()`);
+    assert.equal(r.shopState, 'playing', '自动游玩不应卡在商船');
+    assert.equal(r.shopHidden, true);
+    assert.equal(r.eventState, 'playing', '自动游玩不应卡在奇遇面板');
+    assert.equal(r.picks, 1);
+    await evalJS(`Starfall.observer.disable(); Starfall.go('title')`);
     return true;
   });
 

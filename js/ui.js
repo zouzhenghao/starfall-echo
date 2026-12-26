@@ -35,7 +35,7 @@ export class UI {
     if (el) el.classList.toggle('hidden', !visible);
   }
   hideAllOverlays() {
-    ['overlay-levelup', 'overlay-pause', 'overlay-result', 'overlay-observer', 'overlay-shop'].forEach(id => this.showOverlay(id, false));
+    ['overlay-levelup', 'overlay-pause', 'overlay-result', 'overlay-observer', 'overlay-shop', 'overlay-tutorial', 'overlay-event'].forEach(id => this.showOverlay(id, false));
   }
 
   renderTitle(save) {
@@ -176,25 +176,26 @@ export class UI {
     bind('set-vibrate', 'vibrate', el => el.checked);
   }
 
-  renderChoices(choices, onPick, rerolls, onReroll, boonMode = false) {
-    $('levelup-tag').textContent = boonMode ? 'STAR BOON' : 'LV UP';
-    $('levelup-title').textContent = boonMode ? '星环祝福' : '共鸣升阶';
-    $('levelup-desc').textContent = boonMode ? '星王陨落，选定一道永久赐福' : '选择一项强化，让回响更响亮';
-    $('btn-reroll').classList.toggle('hidden', boonMode);
+  renderChoices(choices, onPick, rerolls, onReroll, boonMode = false, meta = null) {
+    $('levelup-tag').textContent = meta ? meta.tag : boonMode ? 'STAR BOON' : 'LV UP';
+    $('levelup-title').textContent = meta ? meta.title : boonMode ? '星环祝福' : '共鸣升阶';
+    $('levelup-desc').textContent = meta ? meta.desc : boonMode ? '星王陨落，选定一道永久赐福' : '选择一项强化，让回响更响亮';
+    $('btn-reroll').classList.toggle('hidden', boonMode || !!meta);
     const wrap = $('upgrade-cards');
     wrap.innerHTML = choices.map((c, i) => {
       const r = RARITY[c.rarity] || RARITY.common;
-      const tag = c.type === 'evolve' ? '进化' : c.type === 'relic' ? '遗物' : c.isNew ? '新武器' : '升阶';
-      const lvl = boonMode ? '星环赐福 · 永久生效' : c.type === 'evolve' ? 'EVOLVE' : `Lv.${c.level} → ${c.level + 1}`;
-      return `<button class="up-card ${r.cls}" data-pick="${i}">
+      const tag = meta ? '抉择' : c.type === 'evolve' ? '进化' : c.type === 'relic' ? '遗物' : c.isNew ? '新武器' : '升阶';
+      const lvl = meta ? (c.dustCost ? `需要 ✦ ${c.dustCost}` : '收益与代价并存') : boonMode ? '星环赐福 · 永久生效' : c.type === 'evolve' ? 'EVOLVE' : `Lv.${c.level} → ${c.level + 1}`;
+      const disabled = !!c.disabled || (c.dustCost !== undefined && meta?.dust !== undefined && c.dustCost > meta.dust);
+      return `<button class="up-card ${r.cls}" data-pick="${i}" ${disabled ? 'disabled' : ''}>
         <div class="up-icon">${c.icon}</div>
         <div class="up-body">
           <div class="up-title">${esc(c.name)}
-            <span class="tag ${r.cls}">${r.name}</span>
+            ${meta ? '' : `<span class="tag ${r.cls}">${r.name}</span>`}
             <span class="tag">${tag}</span>
           </div>
           <div class="up-desc">${esc(c.desc)}</div>
-          <div class="card-meta">${lvl}${c.type === 'weapon' ? ` / 上限 ${c.maxLevel}` : ''} · 按 ${i + 1} 选择</div>
+          <div class="card-meta">${lvl}${!meta && c.type === 'weapon' ? ` / 上限 ${c.maxLevel}` : ''} · 按 ${i + 1} 选择</div>
         </div>
       </button>`;
     }).join('');
@@ -386,6 +387,8 @@ export class UI {
     if (sum.noHit3) notes.push('⛨ 前三分钟无伤');
     if (sum.difficultyName && sum.difficultyName !== '标准') notes.push(`${DIFFICULTY_MAP[sum.difficulty]?.icon || ''} ${sum.difficultyName}难度`);
     if (sum.exposures >= 10) notes.push(`◈ 躲避率 ${Math.round((sum.dodgeRate || 0) * 100)}%`);
+    if (sum.perfectDodges) notes.push(`↯ 极限闪避 ×${sum.perfectDodges}`);
+    if (sum.eventChoices) notes.push(`✧ 星域奇遇 ×${sum.eventChoices}`);
     $('result-records').textContent = notes.join('　');
     $('result-assisted').classList.toggle('hidden', !sum.assisted);
     this.showOverlay('overlay-result', true);

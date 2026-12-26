@@ -3,7 +3,7 @@
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
   ENEMIES, BOSSES, BIOMES, EVENTS, SYNERGIES, SYNERGY_MAP, BOONS, AFFIXES,
-  ULTIMATES, COMBO_RANKS, CONTRACTS, LORE_MAP, SHIP_OFFERS, DIFFICULTIES, DIFFICULTY_MAP,
+  ULTIMATES, COMBO_RANKS, CONTRACTS, LORE_MAP, SHIP_OFFERS, DIFFICULTIES, DIFFICULTY_MAP, EVENT_CHOICES,
 } from './data.js';
 import { RNG, dailySeed, dailyKey } from './rng.js';
 import { talentBonuses } from './storage.js';
@@ -90,7 +90,12 @@ export class GameEngine {
     this.relics = {};
     this.talent = bonus;
     this.boons = [];
-    this.boonEffects = { crit: 0, execute: 0, shieldPeriod: 12, pickupMult: 1, xpMult: 1, chrono: 0, areaMult: 1, solarFlare: false, soulHeal: 0 };
+    this.boonEffects = { crit: 0, execute: 0, shieldPeriod: 12, pickupMult: 1, xpMult: 1, chrono: 0, heavyHaste: 0, areaMult: 1, solarFlare: false, soulHeal: 0 };
+    // 星域奇遇带来的本局永久调制
+    this.runMods = { damage: 0, haste: 0, move: 0, xp: 0, pickup: 0 };
+    this.eventChoiceTimer = 105;
+    this.eventChoices = [];
+    this.eventChoiceDef = null;
     this.knownSynergies = [];
     this.pendingBoon = false;
     this.boonChoices = [];
@@ -128,7 +133,7 @@ export class GameEngine {
       bossesKilled: 0, evolutions: 0, level: 1, time: 0,
       noHit3: true, hitAt: Infinity, ults: 0, fevers: 0,
       exposures: 0, hitsTaken: 0, bulletExposures: 0, bulletHits: 0, contactExposures: 0, contactHits: 0,
-      threatWindows: 0, threatFailures: 0,
+      threatWindows: 0, threatFailures: 0, perfectDodges: 0, eventChoices: 0,
     };
 
     this.enemies = [];
@@ -160,6 +165,12 @@ export class GameEngine {
     p.threatWindowActive = true;
     this.stats.threatWindows++;
   }
+  // 真实必中暴露（弹道 CPA / 接触 CPA）：用于容错率统计与「极限闪避」判定
+  _recordExposure(kind) {
+    this.stats.exposures++;
+    this.stats[kind]++;
+    this._lastThreatAt = this.time;
+  }
   emit(type, data = {}) { this.events.push({ ...data, type }); }
   drainEvents() { const e = this.events; this.events = []; return e; }
   markAssist(flag) {
@@ -177,7 +188,7 @@ export class GameEngine {
     return s;
   }
   get damageMult() {
-    let m = this.char.damage * (1 + this.relicSum('damage') + this.talent.damage) * this.cheatDamageMult;
+    let m = this.char.damage * (1 + this.relicSum('damage') + this.talent.damage + this.runMods.damage) * this.cheatDamageMult;
     if (this.relics.overdrive && this.player.hp / this.player.maxHp < 0.4) {
       m *= 1 + this.relics.overdrive * 0.45;
     }
@@ -188,15 +199,15 @@ export class GameEngine {
     return m;
   }
   get haste() {
-    let h = Math.min(0.62, this.relicSum('haste') + this.boonEffects.chrono + (this.talent.haste || 0)) + this.cheatHaste + this.feverBonus * 0.4;
+    let h = Math.min(0.62, this.relicSum('haste') + this.boonEffects.chrono + (this.talent.haste || 0)) + this.runMods.haste + this.cheatHaste + this.feverBonus * 0.4;
     if (this.relics.overdrive && this.player.hp / this.player.maxHp < 0.4) h += 0.2 * this.relics.overdrive;
     if (this.activeEvent && this.activeEvent.id === 'frenzy') h += 0.35;
     return h;
   }
   get areaMult() { return this.char.area * (1 + this.relicSum('area')) * this.boonEffects.areaMult; }
-  get moveSpeed() { return this.char.speed * (1 + this.relicSum('move') + this.talent.move + this.boonEffects.chrono * 0.4); }
-  get pickupRadius() { return 78 * (1 + this.relicSum('pickup') + this.talent.pickup + this.cheatMagnet) * this.boonEffects.pickupMult * (this.activeEvent?.id === 'gravity' ? 1.8 : 1) * (this.char.id === 'engineer' ? 1.4 : 1); }
-  get xpMult() { return this.char.xp * (1 + this.relicSum('xp')) * this.boonEffects.xpMult; }
+  get moveSpeed() { return this.char.speed * (1 + this.relicSum('move') + this.talent.move + this.runMods.move + this.boonEffects.chrono * 0.4); }
+  get pickupRadius() { return 78 * (1 + this.relicSum('pickup') + this.talent.pickup + this.runMods.pickup + this.cheatMagnet) * this.boonEffects.pickupMult * (this.activeEvent?.id === 'gravity' ? 1.8 : 1) * (this.char.id === 'engineer' ? 1.4 : 1); }
+  get xpMult() { return this.char.xp * (1 + this.relicSum('xp') + this.runMods.xp) * this.boonEffects.xpMult; }
   get critChance() { return clamp(0.05 + this.relicSum('crit') + this.boonEffects.crit + (this.talent.crit || 0) + this.cheatCrit + (this.player.critBonus > 0 ? 0.35 : 0), 0, 1); }
   // 把进化武器映射回基础武器 ID，便于共鸣判定
   get activeBaseWeapons() {
@@ -310,7 +321,7 @@ export class GameEngine {
       case 'arsenal': this.pendingLevels++; this.rerolls += 2; break;
       case 'phaseveil': p.maxShield += 3; p.shield = p.maxShield; this.boonEffects.shieldPeriod = 6; break;
       case 'execute': this.boonEffects.crit += 0.15; this.boonEffects.execute = 0.6; break;
-      case 'singularitycore': this.boonEffects.areaMult = 1.25; this.boonEffects.chrono += 0.3; break;
+      case 'singularitycore': this.boonEffects.areaMult = 1.25; this.boonEffects.heavyHaste = 0.3; break;
       case 'solarflare': this.boonEffects.solarFlare = true; break;
       case 'soulbound': p.maxHp = Math.round(p.maxHp * 1.25); p.hp = p.maxHp; this.boonEffects.soulHeal = 0.4; break;
       default: break;
@@ -378,6 +389,13 @@ export class GameEngine {
       this._triggerWave();
     }
     this._updateContracts();
+    if (this.eventChoiceTimer > 0) {
+      this.eventChoiceTimer -= dt;
+      if (this.eventChoiceTimer <= 0) {
+        if (this.boss && this.boss.hp > 0) this.eventChoiceTimer = 12; // 星王战中不打断
+        else this._triggerEventChoice();
+      }
+    }
     p.regenAcc += dt * (this.talent.regen + this.relicSum('regen'));
     if (p.regenAcc >= 1) {
       const heal = Math.floor(p.regenAcc);
@@ -401,6 +419,82 @@ export class GameEngine {
         this.emit('lore', { lore });
       }
     }
+  }
+
+  // ---- 星域奇遇：三选一，收益与代价并存 ----
+  _triggerEventChoice() {
+    const def = this.rng.pick(EVENT_CHOICES);
+    this.eventChoiceDef = def;
+    this.eventChoices = def.options.map(o => ({ ...o }));
+    this.state = 'eventChoice';
+    this.emit('eventChoice', { event: def, choices: this.eventChoices });
+  }
+  applyEventChoice(index) {
+    if (this.state !== 'eventChoice') return false;
+    const c = this.eventChoices[index];
+    if (!c) return false;
+    const evName = this.eventChoiceDef?.name || '星域奇遇';
+    const p = this.player;
+    if (c.dustCost) {
+      if (this.stats.dust < c.dustCost) return false;
+      this.stats.dust -= c.dustCost;
+    }
+    if (c.dust) this.stats.dust += c.dust;
+    if (c.healFull) p.hp = p.maxHp;
+    if (c.hpLoss) p.hp = Math.max(1, p.hp - c.hpLoss);
+    if (c.hpLossPct) p.hp = Math.max(1, Math.round(p.hp * (1 - c.hpLossPct)));
+    if (c.maxShield) p.maxShield += c.maxShield;
+    if (c.shieldFull) p.shield = p.maxShield;
+    if (c.energy) this._gainEnergy(c.energy);
+    if (c.reroll) this.rerolls += c.reroll;
+    if (c.pendingLevel) this.pendingLevels += c.pendingLevel;
+    if (c.damagePct) this.runMods.damage += c.damagePct;
+    if (c.hastePct) this.runMods.haste += c.hastePct;
+    if (c.movePct) this.runMods.move += c.movePct;
+    if (c.xpPct) this.runMods.xp += c.xpPct;
+    if (c.pickupPct) this.runMods.pickup += c.pickupPct;
+    if (c.addRelic) {
+      const tiers = c.addRelic === 'rare' ? ['rare', 'epic', 'legend'] : ['epic', 'legend'];
+      const pool = RELICS.filter(r => tiers.includes(r.rarity) && !this.relics[r.id]);
+      if (pool.length) {
+        const r = this.rng.pick(pool);
+        this.relics[r.id] = 1;
+        if (r.id === 'armor') { p.maxHp += 18; p.hp += 18; }
+        if (r.id === 'shield') { p.maxShield++; p.shield++; }
+        this.emit('pick', { type: 'relic', id: r.id });
+      } else this.stats.dust += 90;
+    }
+    if (c.eliteWave) {
+      for (let i = 0; i < c.eliteWave; i++) {
+        const e = this._spawnEnemy();
+        e.elite = true;
+        e.affix = this.rng.pick(AFFIXES).id;
+        e.hp = e.maxHp = Math.round(e.maxHp * 1.6);
+        e.x += this.rng.range(-30, 30); e.y += this.rng.range(-30, 30);
+      }
+      this.waveIndex++;
+      this.emit('wave', { index: this.waveIndex, count: c.eliteWave });
+    }
+    if (c.clearNear) {
+      for (const e of this.enemies) {
+        if (!e.dead && !e.isBoss && dist2(e.x, e.y, p.x, p.y) < 440 ** 2) {
+          this._damageEnemy(e, 1e9, { critable: false });
+        }
+      }
+      this._shake(9);
+    }
+    if (c.skipTime) {
+      this.time += c.skipTime;
+      this.stats.time = this.time;
+      this.spawnAcc += c.skipTime * 0.6 * this.diff.spawn;
+    }
+    this.stats.eventChoices++;
+    this.eventChoices = [];
+    this.eventChoiceDef = null;
+    this.state = 'playing';
+    this._checkNewSynergies();
+    this.emit('eventPicked', { name: c.name, icon: c.icon, event: evName });
+    return true;
   }
 
   _triggerWave() {
@@ -508,7 +602,7 @@ export class GameEngine {
   _updateUltimate(dt) {
     const p = this.player;
     if (this.ultBuff.aegisField > 0) {
-      for (const e of this.grid.query(p.x, p.y, 190, this.tmp)) {
+      for (const e of this.grid.query(p.x, p.y, 190, [])) {
         const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
         if (d < 170) {
           if (!e.isBoss) { e.x += (e.x - p.x) / d * 120 * dt; e.y += (e.y - p.y) / d * 120 * dt; }
@@ -530,6 +624,9 @@ export class GameEngine {
     if (len > 0.08) { p.facingX = ix / Math.max(0.001, len); p.facingY = iy / Math.max(0.001, len); }
 
     if (input.dodge && p.dodgeCd <= 0) {
+      // 极限闪避：在必中威胁迫近的 0.28 秒内闪避，触发回响反击
+      const perfect = this.allowPerfectDodge !== false && p.invuln <= 0
+        && this.time - (this._lastThreatAt ?? -10) <= 0.28;
       // 静止时沿朝向闪避，避免移动端轻点闪避被吞掉
       if (len <= 0.08) { ix = p.facingX; iy = p.facingY; }
       p.dodgeCd = p.dodgeMax;
@@ -540,6 +637,17 @@ export class GameEngine {
       this.emit('dodge', { x: p.x, y: p.y });
       for (let i = 0; i < 10; i++) {
         this._particle(p.x, p.y, '#6ee7ff', 1.6);
+      }
+      if (perfect) {
+        this.stats.perfectDodges++;
+        this._lastThreatAt = -10;
+        this._buildGrid();
+        this.effects.push({ kind: 'nova', x: p.x, y: p.y, radius: 175, color: '#5ee7ff', life: 0.4, maxLife: 0.4 });
+        this._explosion(p.x, p.y, 140, 38 * this.damageMult, '#5ee7ff');
+        this._gainEnergy(12);
+        p.dodgeCd = Math.max(0, p.dodgeCd - 0.9);
+        this.hitStop = Math.max(this.hitStop, 0.045);
+        this.emit('perfectDodge', { x: p.x, y: p.y });
       }
     }
     let spd = this.moveSpeed;
@@ -686,7 +794,8 @@ export class GameEngine {
     const dmgMult = evolved ? 1 : (1 + (lv - 1) * 0.28);
     const cdMult = evolved ? 1 : (1 - Math.min(0.36, (lv - 1) * 0.06));
     const damage = def.damage * dmgMult * this.damageMult;
-    const cooldown = Math.max(0.1, def.cooldown * cdMult * (1 - this.haste));
+    const heavy = (def.kind === 'vortex' || def.kind === 'storm') ? (1 - this.boonEffects.heavyHaste) : 1;
+    const cooldown = Math.max(0.1, def.cooldown * cdMult * (1 - this.haste) * heavy);
     let count = def.count;
     if (!evolved) {
       if (lv >= 4) count += 1;
@@ -869,8 +978,8 @@ export class GameEngine {
         }
         if (st.evolved) p.shield = Math.min(p.maxShield, p.shield + 1);
         if (this.hasSynergy('whiteout')) {
-          for (const e of this.grid.query(p.x, p.y, r + 20, this.tmp)) {
-            if (dist2(p.x, p.y, e.x, e.y) <= (r + e.radius) ** 2) e.freeze = Math.max(e.freeze, 0.7);
+          for (const e of this.grid.query(p.x, p.y, r + 20, [])) {
+            if (!e.dead && dist2(p.x, p.y, e.x, e.y) <= (r + e.radius) ** 2) e.freeze = Math.max(e.freeze, 0.7);
           }
         }
         break;
@@ -940,7 +1049,7 @@ export class GameEngine {
       case 'soul': {
         const r = radius || 150;
         const targets = this.enemies
-          .filter(e => dist2(p.x, p.y, e.x, e.y) <= (r + e.radius) ** 2)
+          .filter(e => !e.dead && e.hp > 0 && dist2(p.x, p.y, e.x, e.y) <= (r + e.radius) ** 2)
           .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))
           .slice(0, st.evolved ? 3 : 1);
         for (const e of targets) {
@@ -965,7 +1074,7 @@ export class GameEngine {
       const tgt = this._nearestEnemy(p.x, p.y, 520);
       if (tgt) this._spawnMeteor(tgt.x, tgt.y, 58 * this.areaMult, st.damage * 2.1);
     }
-    const count = st.def.kind === 'aegis' ? (st.evolved ? 3 : st.lv) : st.count;
+    const count = st.def.kind === 'aegis' ? (st.evolved ? 3 : Math.max(1, st.lv)) : st.count;
     const r = st.def.kind === 'aegis' ? 48 : (st.radius || 62);
     w.points = [];
     for (let i = 0; i < count; i++) {
@@ -973,7 +1082,8 @@ export class GameEngine {
       const x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r;
       w.points.push({ x, y, a });
       if (st.def.kind === 'orbit') {
-        for (const e of this.grid.query(x, y, 22 + eRadiusMax, this.tmp)) {
+        for (const e of this.grid.query(x, y, 22 + eRadiusMax, [])) {
+          if (e.dead || e.hp <= 0) continue;
           if (dist2(x, y, e.x, e.y) > (e.radius + 20) ** 2) continue;
           const key = `${w.id}:${e.id}`;
           if (this.time - (this._damageMap.get(key) || -10) < 0.32) continue;
@@ -1078,8 +1188,8 @@ export class GameEngine {
 
   _explosion(x, y, radius, damage, color = '#ffcb6b') {
     this.effects.push({ kind: 'explosion', x, y, radius, color, life: 0.3, maxLife: 0.3 });
-    for (const e of this.grid.query(x, y, radius + 30, this.tmp)) {
-      if (dist2(x, y, e.x, e.y) <= (radius + e.radius) ** 2) {
+    for (const e of this.grid.query(x, y, radius + 30, [])) {
+      if (!e.dead && e.hp > 0 && dist2(x, y, e.x, e.y) <= (radius + e.radius) ** 2) {
         this._damageEnemy(e, damage, { critable: false });
       }
     }
@@ -1106,7 +1216,9 @@ export class GameEngine {
       if (this.time - (this._damageMap.get(scKey) || -10) > 0.8) {
         this._damageMap.set(scKey, this.time);
         this._explosion(e.x, e.y, 76 * this.areaMult, dmg * 0.75, '#9be9ff');
-        for (const o of this.grid.query(e.x, e.y, 90, this.tmp)) o.freeze = Math.max(o.freeze, 0.5);
+        for (const o of this.grid.query(e.x, e.y, 90, [])) {
+          if (!o.dead && o.hp > 0) o.freeze = Math.max(o.freeze, 0.5);
+        }
       }
     }
     if (this.save?.settings?.dmg !== false && (crit || e.isBoss || this.rng.chance(0.35))) {
@@ -1184,8 +1296,10 @@ export class GameEngine {
     }
     if (e.isBoss) {
       this.stats.bossesKilled++;
-      const idx = this.bossSchedule.findIndex(b => b.id === e.type);
-      if (idx >= 0) this.bossSchedule[idx].defeated = true;
+      if (this.mode === 'main') {
+        const idx = this.bossSchedule.findIndex(b => b.id === e.type);
+        if (idx >= 0) this.bossSchedule[idx].defeated = true;
+      }
       if (this.boss === e) this.boss = null;
       this.pendingBoon = true;
       this.hitStop = 0.11;
@@ -1243,8 +1357,8 @@ export class GameEngine {
           spd *= d > 160 ? 1 : -0.35;
           if (e.actionCd <= 0) {
             e.actionCd = 3.2;
-            for (const o of this.grid.query(e.x, e.y, 150, this.tmp)) {
-              if (o !== e && o.hp > 0) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.08);
+            for (const o of this.grid.query(e.x, e.y, 150, [])) {
+              if (o !== e && !o.dead && o.hp > 0) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.08);
             }
             this.effects.push({ kind: 'nova', x: e.x, y: e.y, radius: 150, color: '#6ee7a8', life: 0.3, maxLife: 0.3 });
           }
@@ -1313,7 +1427,7 @@ export class GameEngine {
         if (cpa < e.radius + p.radius - 3) {
           this._markThreat();
           e.threatAt = this.time;
-          this.stats.exposures++; this.stats.contactExposures++;
+          this._recordExposure('contactExposures');
         }
       }
       // 与玩家接触
@@ -1401,7 +1515,7 @@ export class GameEngine {
           const cx = b.x + b.vx * tc - p.x, cy = b.y + b.vy * tc - p.y;
           if (Math.hypot(cx, cy) < b.radius + p.radius - 3) {
             b.counted = true;
-            this.stats.exposures++; this.stats.bulletExposures++;
+            this._recordExposure('bulletExposures');
           }
         }
       }
@@ -1427,7 +1541,7 @@ export class GameEngine {
       }
       if (blocked) continue;
       if (dist2(b.x, b.y, p.x, p.y) <= (b.radius + p.radius - 3) ** 2) {
-        if (!b.counted) { b.counted = true; this.stats.exposures++; this.stats.bulletExposures++; }
+        if (!b.counted) { b.counted = true; this._recordExposure('bulletExposures'); }
         this._markThreat();
         if (this._hurtPlayer(b.damage)) this.stats.bulletHits++;
         continue;
@@ -1469,6 +1583,7 @@ export class GameEngine {
       if (v.life <= 0) continue;
       v.tick -= dt;
       for (const e of this.grid.query(v.x, v.y, v.radius + 20, [])) {
+        if (e.dead || e.hp <= 0) continue;
         const dx = v.x - e.x, dy = v.y - e.y;
         const d = Math.hypot(dx, dy) || 1;
         if (d > v.radius + e.radius) continue;
@@ -1523,9 +1638,15 @@ export class GameEngine {
         if (h.tick <= 0) {
           h.tick = 0.4;
           for (const e of this.grid.query(h.x, h.y, h.radius + 20, [])) {
-            if (dist2(h.x, h.y, e.x, e.y) <= (h.radius + e.radius) ** 2) this._damageEnemy(e, h.damage * 0.12, { critable: false });
+            if (!e.dead && e.hp > 0 && dist2(h.x, h.y, e.x, e.y) <= (h.radius + e.radius) ** 2) {
+              this._damageEnemy(e, h.damage * 0.12, { critable: false });
+            }
           }
-          if (dist2(h.x, h.y, this.player.x, this.player.y) <= (h.radius) ** 2) this._hurtPlayer(Math.round(h.damage * 0.25));
+          const pr = this.player.radius;
+          if (dist2(h.x, h.y, this.player.x, this.player.y) <= (h.radius + pr) ** 2) {
+            this._markThreat();
+            this._hurtPlayer(Math.round(h.damage * 0.25));
+          }
         }
       }
       if (h.life > 0) alive.push(h);
@@ -1552,8 +1673,8 @@ export class GameEngine {
         else if (d.kind === 'dust') { this.stats.dust += d.value; }
         else if (d.kind === 'heal') { p.hp = Math.min(p.maxHp, p.hp + d.value); this.effects.push({ kind: 'text', x: p.x, y: p.y - 28, text: `+${d.value}`, color: '#6ee7a8', life: 0.55, maxLife: 0.55 }); }
         else if (d.kind === 'ship') {
-          this.openShop();
-          this.emit('shipOpen', {});
+          if (this.openShop()) this.emit('shipOpen', {});
+          else { p.hp = Math.min(p.maxHp, p.hp + 15); this.stats.dust += 20; }
         }
         else if (d.kind === 'pod') {
           p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.35));
@@ -1736,17 +1857,24 @@ export class GameEngine {
 
   // ---- 星环商船交易 ----
   rollShop() {
-    const owned = new Set(Object.keys(this.relics));
-    const pool = SHIP_OFFERS.filter(o => o.id !== 'buy_evolve' || this.weapons.some(w => {
-      const def = WEAPON_MAP[w.id];
-      return def && !def.evolved && w.level >= def.maxLevel && def.evolveTo && this.relics[def.evolveRelic];
-    }));
-    return this.rng.shuffle(pool.length >= 3 ? pool : SHIP_OFFERS).slice(0, 3).map(o => ({
+    const pool = SHIP_OFFERS.filter(o => {
+      if (o.id === 'buy_evolve') return this.weapons.some(w => {
+        const def = WEAPON_MAP[w.id];
+        return def && !def.evolved && w.level >= def.maxLevel && def.evolveTo && this.relics[def.evolveRelic];
+      });
+      if (o.id === 'buy_weapon') return this.weapons.some(w => {
+        const def = WEAPON_MAP[w.id];
+        return def && !def.evolved && w.level < def.maxLevel;
+      });
+      return true;
+    });
+    const fallback = pool.length >= 3 ? pool : SHIP_OFFERS.filter(o => o.id !== 'buy_evolve' && o.id !== 'buy_weapon');
+    return this.rng.shuffle(fallback).slice(0, 3).map(o => ({
       ...o, price: Math.round(o.cost * (1 + this.shopBought * 0.16)),
     }));
   }
   openShop() {
-    if (this.state === 'shop') return false;
+    if (this.state !== 'playing') return false;
     this.state = 'shop';
     this.shopChoices = this.rollShop();
     this.emit('shop', { choices: this.shopChoices });
@@ -1776,6 +1904,10 @@ export class GameEngine {
           if (r.id === 'armor') { p.maxHp += 18; p.hp += 18; }
           if (r.id === 'shield') { p.maxShield++; p.shield++; }
           this.emit('pick', { type: 'relic', id: r.id });
+        } else {
+          // 遗物已集齐时退还星尘，避免白扣费
+          this.stats.dust += o.price;
+          this.emit('shopRefund', { reason: '遗物已集齐' });
         }
         break;
       }
@@ -1840,6 +1972,8 @@ export class GameEngine {
     if (this.activeSynergies.length >= 3) this._emitAchLive('synergy3');
     if (this.stats.bossesKilled >= 4) this._emitAchLive('bossAll');
     if (this.contracts.length && this.contracts.every(c => c.done)) this._emitAchLive('contractAll');
+    if (this.stats.perfectDodges >= 10) this._emitAchLive('perfect10');
+    if (this.stats.eventChoices >= 5) this._emitAchLive('event5');
   }
 
   summary() {
@@ -1877,6 +2011,8 @@ export class GameEngine {
       shopBought: this.shopBought,
       waveIndex: this.waveIndex,
       loreUnlocked: [...this.loreUnlocked],
+      perfectDodges: this.stats.perfectDodges,
+      eventChoices: this.stats.eventChoices,
       comboRank: this.comboRank,
       assisted: this.assisted,
       assistFlags: [...this.assistFlags],

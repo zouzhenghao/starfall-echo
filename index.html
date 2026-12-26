@@ -168,89 +168,99 @@
       </div>
     </div>
 
-    <!-- 观测者协议（隐藏控制台） -->
+    <!-- 观测者控制台：默认只展示自动游玩，高级项折叠 -->
     <div id="overlay-observer" class="overlay hidden">
       <div class="observer-panel">
         <div class="observer-head">
-          <span class="observer-kicker">CLASSIFIED // OBSERVER PROTOCOL v2</span>
-          <h2>◈ 观测者协议</h2>
-          <p>改写战场规则与 AI 行为。所有启用的能力都会为本局永久标记「辅助」，不计入排行、成就与星尘。</p>
+          <h2>✦ 自动游玩</h2>
+          <p>一键托管，AI 自动走位躲弹幕、自动选强化、自动放大招。<br>辅助局不计入排行、成就与星尘。</p>
         </div>
-        <div class="observer-section">
-          <div class="observer-label">一键场景预设</div>
+        <div class="observer-main">
+          <button class="obs-toggle obs-hero" data-obs="autoPilot" title="开启后 AI 自动躲避弹幕、选择升级并释放星能大招">
+            <span class="hero-ico">✦</span>
+            <span class="hero-txt"><strong>自动游玩 AI</strong><small>平滑走位 · 自动选卡 · 自动大招</small></span>
+            <em>OFF</em>
+          </button>
           <div class="obs-preset-row">
-            <button class="obs-preset" data-preset="sightseeing">◈ 观光</button>
-            <button class="obs-preset" data-preset="farming">✦ 刷尘</button>
-            <button class="obs-preset" data-preset="stress">⚡ 压测</button>
-            <button class="obs-preset" data-preset="cinematic">☾ 电影</button>
-            <button class="obs-preset" data-preset="reset">↺ 复位</button>
+            <button class="obs-preset" data-preset="sightseeing" title="自动游玩 + 无敌 + 自动吸经验">◈ 无敌观光</button>
+            <button class="obs-preset" data-preset="farming" title="自动游玩 + 高伤害 + 高攻速，快速刷星尘">✦ 爽快刷尘</button>
+            <button class="obs-preset" data-preset="reset" title="关闭全部辅助能力">↺ 全部关闭</button>
           </div>
         </div>
-        <div class="observer-section">
-          <div class="observer-label">实时开关</div>
-          <div class="observer-grid">
-            <button class="obs-toggle" data-obs="god">⛨ 无敌相位 <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="infDodge">↯ 无限闪避 <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="autoPilot">✦ 平滑自动 AI <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="autoUlt">☄ 自动大招 <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="magnet">⊕ 全域牵引 <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="critForce">✧ 必暴击 <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="timeFreeze">⌛ 相位冻结 <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="shieldLoop">◇ 无限护盾 <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="telemetry">▤ 遥测叠层 <em>OFF</em></button>
-          </div>
-        </div>
-        <div class="observer-section">
-          <div class="observer-label">AI 行为调校</div>
-          <div class="observer-row"><span>战术策略</span>
-            <div class="obs-pills" data-obs-group="aiProfile">
-              <button data-val="cautious" class="active">稳健</button><button data-val="balanced">均衡</button><button data-val="aggressive">激进</button><button data-val="harvest">收割</button>
+        <button id="btn-obs-advanced" class="obs-advanced-toggle" aria-expanded="false">⚙ 更多功能 <span>展开 ›</span></button>
+        <div id="obs-advanced" class="observer-advanced hidden">
+          <div class="observer-section">
+            <div class="observer-label">常用开关</div>
+            <div class="observer-grid">
+              <button class="obs-toggle" data-obs="god" title="不会受到任何伤害">⛨ 无敌 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="infDodge" title="闪避没有冷却">↯ 无限闪避 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="autoUlt" title="星能满时自动释放大招">☄ 自动大招 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="magnet" title="全屏自动吸取经验与星尘">⊕ 自动拾取 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="critForce" title="所有攻击必定暴击">✧ 必暴击 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="timeFreeze" title="敌人与弹幕大幅减速，自己速度不变">⌛ 敌人减速 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="shieldLoop" title="护盾始终保持充满">◇ 无限护盾 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="telemetry" title="在画面上显示帧率、敌人数量等调试信息">▤ 调试信息 <em>OFF</em></button>
             </div>
           </div>
-          <div class="observer-row"><span>行走平滑</span>
-            <div class="obs-pills" data-obs-group="smoothness">
-              <button data-val="0">灵敏</button><button data-val="1" class="active">均衡</button><button data-val="2">柔和</button><button data-val="3">丝滑</button>
+          <div class="observer-section">
+            <div class="observer-label">自动游玩调校</div>
+            <div class="observer-row"><span>躲弹幕风格</span>
+              <div class="obs-pills" data-obs-group="aiProfile">
+                <button data-val="cautious" class="active">保守</button><button data-val="balanced">均衡</button><button data-val="aggressive">主动</button><button data-val="harvest">捡东西</button>
+              </div>
+            </div>
+            <div class="observer-row"><span>转向柔和度</span>
+              <div class="obs-pills" data-obs-group="smoothness">
+                <button data-val="0">灵敏</button><button data-val="1" class="active">均衡</button><button data-val="2">柔和</button><button data-val="3">丝滑</button>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="observer-section">
-          <div class="observer-label">参数注入</div>
-          <div class="observer-row"><span>伤害倍率</span>
-            <div class="obs-pills" data-obs-group="dmgMult">
-              <button data-val="1" class="active">1×</button><button data-val="5">5×</button><button data-val="20">20×</button><button data-val="999">999×</button>
+          <div class="observer-section">
+            <div class="observer-label">数值倍率</div>
+            <div class="observer-row"><span>伤害</span>
+              <div class="obs-pills" data-obs-group="dmgMult">
+                <button data-val="1" class="active">1×</button><button data-val="5">5×</button><button data-val="20">20×</button><button data-val="999">999×</button>
+              </div>
+            </div>
+            <div class="observer-row"><span>攻速</span>
+              <div class="obs-pills" data-obs-group="fireRate">
+                <button data-val="1" class="active">1×</button><button data-val="2">2×</button><button data-val="4">4×</button>
+              </div>
+            </div>
+            <div class="observer-row"><span>战斗速度</span>
+              <div class="obs-pills" data-obs-group="speed">
+                <button data-val="1" class="active">1×</button><button data-val="2">2×</button><button data-val="4">4×</button><button data-val="8">8×</button>
+              </div>
             </div>
           </div>
-          <div class="observer-row"><span>攻速倍率</span>
-            <div class="obs-pills" data-obs-group="fireRate">
-              <button data-val="1" class="active">1×</button><button data-val="2">2×</button><button data-val="4">4×</button>
+          <div class="observer-section">
+            <div class="observer-label">更多预设</div>
+            <div class="obs-preset-row">
+              <button class="obs-preset" data-preset="stress">⚡ 极限压测</button>
+              <button class="obs-preset" data-preset="cinematic">☾ 电影镜头</button>
             </div>
           </div>
-          <div class="observer-row"><span>战斗倍速</span>
-            <div class="obs-pills" data-obs-group="speed">
-              <button data-val="1" class="active">1×</button><button data-val="2">2×</button><button data-val="4">4×</button><button data-val="8">8×</button>
+          <div class="observer-section">
+            <div class="observer-label">战场指令</div>
+            <div class="observer-grid">
+              <button class="obs-action" data-action="maxBuild">✴ 满级构筑 + 全进化</button>
+              <button class="obs-action" data-action="summonBoss">♛ 召唤星王</button>
+              <button class="obs-action" data-action="killBoss">☠ 抹除当前星王</button>
+              <button class="obs-action" data-action="clearScreen">☄ 全屏清剿</button>
+              <button class="obs-action" data-action="instantLevel">⌁ 立即升阶</button>
+              <button class="obs-action" data-action="fillUlt">✦ 充满星能</button>
+              <button class="obs-action" data-action="completeContracts">❖ 完成全部契约</button>
+              <button class="obs-action" data-action="summonWave">⚠ 召唤精英波</button>
+              <button class="obs-action" data-action="triggerEvent">✧ 触发环境事件</button>
+              <button class="obs-action" data-action="supplyRain">▣ 补给舱空投雨</button>
+              <button class="obs-action" data-action="dust">✦ 星尘 +1000</button>
+              <button class="obs-action" data-action="heal">♥ 生命回满</button>
+              <button class="obs-action" data-action="resetBuild">↺ 恢复初始构筑</button>
             </div>
-          </div>
-        </div>
-        <div class="observer-section">
-          <div class="observer-label">战场指令</div>
-          <div class="observer-grid">
-            <button class="obs-action" data-action="maxBuild">✴ 满级构筑 + 全进化</button>
-            <button class="obs-action" data-action="summonBoss">♛ 召唤星王</button>
-            <button class="obs-action" data-action="killBoss">☠ 抹除当前星王</button>
-            <button class="obs-action" data-action="clearScreen">☄ 全屏清剿</button>
-            <button class="obs-action" data-action="instantLevel">⌁ 立即升阶</button>
-            <button class="obs-action" data-action="fillUlt">✦ 充满星能</button>
-            <button class="obs-action" data-action="completeContracts">❖ 完成全部契约</button>
-            <button class="obs-action" data-action="summonWave">⚠ 召唤星潮波</button>
-            <button class="obs-action" data-action="triggerEvent">✧ 触发环境事件</button>
-            <button class="obs-action" data-action="supplyRain">▣ 补给舱空投雨</button>
-            <button class="obs-action" data-action="dust">✦ 星尘 +1000</button>
-            <button class="obs-action" data-action="heal">♥ 生命回满</button>
-            <button class="obs-action" data-action="resetBuild">↺ 恢复初始构筑</button>
           </div>
         </div>
         <div class="observer-foot">
-          <span id="observer-status">协议待命</span>
+          <span id="observer-status">辅助待命</span>
           <button id="btn-observer-close" class="btn btn-ghost">返回战场</button>
           <button id="btn-observer-disable" class="btn btn-ghost btn-danger">关闭协议</button>
         </div>

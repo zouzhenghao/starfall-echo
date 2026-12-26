@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GameEngine } from '../js/engine.js';
 import { RNG, dailySeed, dailyKey, hashString } from '../js/rng.js';
 import { createStore, defaultSave, migrateSave, talentBonuses, talentSpent } from '../js/storage.js';
-import { CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, TALENTS, ENEMIES, BOSSES, CONTRACTS, BOONS, SHIP_OFFERS, EVENTS, SYNERGIES, DIFFICULTIES, DIFFICULTY_MAP } from '../js/data.js';
+import { CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, TALENTS, ENEMIES, BOSSES, CONTRACTS, BOONS, BOON_MAP, SHIP_OFFERS, EVENTS, EVENT_CHOICES, SYNERGIES, DIFFICULTIES, DIFFICULTY_MAP } from '../js/data.js';
 import { ObserverProtocol, OBSERVER_PRESETS, AI_PROFILES, SMOOTH_LEVELS } from '../js/cheats.js';
 
 let passed = 0;
@@ -433,7 +433,7 @@ test('观测者 v2：预设、相位冻结、牵引、必暴与辅助标记', ()
   assert.equal(e.assisted, true);
   assert.ok(e.assistFlags.includes('timeFreeze') && e.assistFlags.includes('god'));
   assert.ok(obs.telemetryText(e, 60, 16.6).includes('TELEMETRY v2'));
-  assert.equal(obs.applyPreset('reset').includes('复位'), true);
+  assert.equal(obs.applyPreset('reset').includes('全部关闭'), true);
   obs.syncEngine(e, 1 / 60);
   assert.equal(e.enemyTimeScale, 1);
 });
@@ -567,4 +567,66 @@ test('受击容错窗口：无敌、脱离加速与暴露埋点', () => {
   assert.equal(sum.difficultyName, '噩梦');
   assert.equal(sum.threatFailures, 1);
 });
+test('v1.5：星域奇遇三选一、收益代价与永久调制', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 8801 });
+  e.eventChoiceDef = EVENT_CHOICES.find(x => x.id === 'altar');
+  e.eventChoices = e.eventChoiceDef.options.map(o => ({ ...o }));
+  e.state = 'eventChoice';
+  const beforeDmg = e.damageMult, beforeHp = e.player.hp;
+  assert.equal(e.applyEventChoice(0), true, '献祭生命应可选');
+  assert.equal(e.state, 'playing');
+  assert.ok(e.damageMult > beforeDmg && e.player.hp < beforeHp);
+  assert.equal(e.stats.eventChoices, 1);
+  // 星尘不足的选项应被拒绝
+  e.stats.dust = 10;
+  e.eventChoiceDef = EVENT_CHOICES.find(x => x.id === 'altar');
+  e.eventChoices = e.eventChoiceDef.options.map(o => ({ ...o }));
+  e.state = 'eventChoice';
+  assert.equal(e.applyEventChoice(1), false, '星尘不足不应扣除');
+  assert.equal(e.stats.dust, 10);
+  assert.equal(e.state, 'eventChoice');
+  assert.equal(e.applyEventChoice(2), true);
+  assert.equal(e.player.hp, e.player.maxHp);
+});
+
+test('v1.5：极限闪避反击、冷却返还与自动游玩隔离', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 8802, difficulty: 'nightmare' });
+  e.allowPerfectDodge = true;
+  e._lastThreatAt = e.time;
+  e._spawnEnemy('drifter');
+  e.player.dodgeCd = 0;
+  const beforeEnergy = e.energy;
+  e._updatePlayer(1 / 60, { x: 1, y: 0, dodge: true });
+  assert.equal(e.stats.perfectDodges, 1);
+  assert.ok(e.energy > beforeEnergy, '极限闪避应回复星能');
+  assert.ok(e.player.dodgeCd < e.player.dodgeMax, '应返还部分闪避冷却');
+  assert.ok(e.effects.some(f => f.kind === 'nova'));
+  e.allowPerfectDodge = false;
+  e._lastThreatAt = e.time;
+  e.player.dodgeCd = 0;
+  e._updatePlayer(1 / 60, { x: 1, y: 0, dodge: true });
+  assert.equal(e.stats.perfectDodges, 1, '自动游玩模式不应触发清屏反击');
+});
+
+test('v1.5 修复回归：商船空池退款、祝福冷却范围与商店状态保护', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 8803 });
+  for (const r of RELICS) e.relics[r.id] = r.max;
+  e.stats.dust = 200;
+  assert.equal(e.openShop(), true);
+  e.shopChoices = [{ id: 'buy_relic_rare', name: '测试箱', icon: '⚙', cost: 45, price: 45, desc: '' }];
+  assert.equal(e.buyShop(0), true);
+  assert.equal(e.stats.dust, 200, '遗物集齐应退还星尘');
+  e.state = 'levelup';
+  assert.equal(e.openShop(), false, '升级状态不应被商店覆盖');
+  const e2 = new GameEngine({ mode: 'main', charId: 'ranger', seed: 8804 });
+  e2.boonChoices = [BOON_MAP.singularitycore];
+  e2.state = 'boon';
+  e2.applyBoon(0);
+  assert.equal(e2.boonEffects.heavyHaste, 0.3);
+  assert.equal(e2.boonEffects.chrono, 0, '奇点核心不应额外缩短全武器冷却');
+  const base = new GameEngine({ mode: 'main', charId: 'ranger', seed: 8804 });
+  assert.ok(Math.abs(e2.weaponStats({ id: 'pulse', level: 1 }).cooldown - 0.72) < 0.01);
+  assert.ok(e2.weaponStats({ id: 'singularity', level: 1 }).cooldown < base.weaponStats({ id: 'singularity', level: 1 }).cooldown * 0.75);
+});
+
 console.log(`\n结果：${passed} 组全部通过`);
