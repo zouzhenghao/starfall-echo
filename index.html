@@ -145,10 +145,16 @@
         <h2>暂 停</h2>
         <p class="modal-sub" id="pause-info"></p>
         <div id="pause-build" class="pause-build hidden"></div>
+        <div id="pause-quick-settings" class="pause-quick hidden">
+          <div class="pq-row"><span>战斗速度</span><div id="pq-speed" class="obs-pills"><button data-v="1" class="active">1×</button><button data-v="1.5">1.5×</button><button data-v="2">2×</button></div></div>
+          <div class="pq-row"><span>手机震动</span><button id="pq-vibrate" class="obs-toggle on">开 <em>ON</em></button></div>
+          <div class="pq-row"><span>屏幕震动</span><button id="pq-shake" class="obs-toggle on">开 <em>ON</em></button></div>
+          <div class="pq-row"><span>音效 / 音乐</span><button id="pq-sound" class="obs-toggle on">开 <em>ON</em></button></div>
+        </div>
         <div class="modal-actions">
           <button id="btn-resume" class="btn btn-primary btn-wide">继续战斗</button>
           <button id="btn-pause-build" class="btn btn-ghost btn-wide">▤ 查看当前构筑</button>
-          <button id="btn-pause-settings" class="btn btn-ghost btn-wide">设置</button>
+          <button id="btn-pause-settings" class="btn btn-ghost btn-wide">⚙ 快捷设置</button>
           <button id="btn-quit" class="btn btn-ghost btn-wide">放弃本局并返回</button>
         </div>
       </div>
@@ -158,17 +164,45 @@
     <div id="overlay-observer" class="overlay hidden">
       <div class="observer-panel">
         <div class="observer-head">
-          <span class="observer-kicker">CLASSIFIED // OBSERVER PROTOCOL</span>
+          <span class="observer-kicker">CLASSIFIED // OBSERVER PROTOCOL v2</span>
           <h2>◈ 观测者协议</h2>
-          <p>直接改写战场规则。所有启用的能力都会为本局永久标记「辅助」，不计入排行、成就与星尘。</p>
+          <p>改写战场规则与 AI 行为。所有启用的能力都会为本局永久标记「辅助」，不计入排行、成就与星尘。</p>
+        </div>
+        <div class="observer-section">
+          <div class="observer-label">一键场景预设</div>
+          <div class="obs-preset-row">
+            <button class="obs-preset" data-preset="sightseeing">◈ 观光</button>
+            <button class="obs-preset" data-preset="farming">✦ 刷尘</button>
+            <button class="obs-preset" data-preset="stress">⚡ 压测</button>
+            <button class="obs-preset" data-preset="cinematic">☾ 电影</button>
+            <button class="obs-preset" data-preset="reset">↺ 复位</button>
+          </div>
         </div>
         <div class="observer-section">
           <div class="observer-label">实时开关</div>
           <div class="observer-grid">
             <button class="obs-toggle" data-obs="god">⛨ 无敌相位 <em>OFF</em></button>
             <button class="obs-toggle" data-obs="infDodge">↯ 无限闪避 <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="autoPilot">✦ 自动战斗 AI <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="autoPilot">✦ 平滑自动 AI <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="autoUlt">☄ 自动大招 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="magnet">⊕ 全域牵引 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="critForce">✧ 必暴击 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="timeFreeze">⌛ 相位冻结 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="shieldLoop">◇ 无限护盾 <em>OFF</em></button>
             <button class="obs-toggle" data-obs="telemetry">▤ 遥测叠层 <em>OFF</em></button>
+          </div>
+        </div>
+        <div class="observer-section">
+          <div class="observer-label">AI 行为调校</div>
+          <div class="observer-row"><span>战术策略</span>
+            <div class="obs-pills" data-obs-group="aiProfile">
+              <button data-val="cautious" class="active">稳健</button><button data-val="balanced">均衡</button><button data-val="aggressive">激进</button><button data-val="harvest">收割</button>
+            </div>
+          </div>
+          <div class="observer-row"><span>行走平滑</span>
+            <div class="obs-pills" data-obs-group="smoothness">
+              <button data-val="0">灵敏</button><button data-val="1" class="active">均衡</button><button data-val="2">柔和</button><button data-val="3">丝滑</button>
+            </div>
           </div>
         </div>
         <div class="observer-section">
@@ -194,10 +228,17 @@
           <div class="observer-grid">
             <button class="obs-action" data-action="maxBuild">✴ 满级构筑 + 全进化</button>
             <button class="obs-action" data-action="summonBoss">♛ 召唤星王</button>
+            <button class="obs-action" data-action="killBoss">☠ 抹除当前星王</button>
             <button class="obs-action" data-action="clearScreen">☄ 全屏清剿</button>
             <button class="obs-action" data-action="instantLevel">⌁ 立即升阶</button>
+            <button class="obs-action" data-action="fillUlt">✦ 充满星能</button>
+            <button class="obs-action" data-action="completeContracts">❖ 完成全部契约</button>
+            <button class="obs-action" data-action="summonWave">⚠ 召唤星潮波</button>
+            <button class="obs-action" data-action="triggerEvent">✧ 触发环境事件</button>
+            <button class="obs-action" data-action="supplyRain">▣ 补给舱空投雨</button>
             <button class="obs-action" data-action="dust">✦ 星尘 +1000</button>
             <button class="obs-action" data-action="heal">♥ 生命回满</button>
+            <button class="obs-action" data-action="resetBuild">↺ 恢复初始构筑</button>
           </div>
         </div>
         <div class="observer-foot">
@@ -222,6 +263,21 @@
           <button id="btn-result-home" class="btn btn-ghost btn-wide">返回主界面</button>
         </div>
       </div>
+    </div>
+
+    <!-- 星环商船交易 -->
+    <div id="overlay-shop" class="overlay hidden">
+      <div class="levelup-panel shop-panel">
+        <div class="levelup-head">
+          <span class="levelup-tag">STAR MARKET</span>
+          <h2>星环商船</h2>
+          <p>用本局星尘交易物资 · 当前 ✦ <b id="shop-dust">0</b></p>
+        </div>
+        <div id="shop-cards" class="upgrade-cards"></div>
+        <button id="btn-shop-skip" class="btn btn-ghost btn-reroll">跳过交易 · 继续战斗</button>
+      </div>
+    </div>
+
     <!-- 首次操作引导 -->
     <div id="overlay-tutorial" class="overlay hidden">
       <div class="modal tutorial-modal">
@@ -303,7 +359,7 @@
         <button id="btn-import-save" class="btn btn-ghost btn-wide">⤒ 导入存档</button>
         <button id="btn-clear-save" class="btn btn-ghost btn-wide btn-danger">✕ 清空全部本地数据</button>
       </div>
-      <p class="version-line">星陨回响 v1.0.0 · 2026 收官版 · 无外部依赖</p>
+      <p class="version-line" id="version-line">星陨回响 v1.3.0 · 2026 收官版 · 无外部依赖</p>
     </div>
   </section>
 

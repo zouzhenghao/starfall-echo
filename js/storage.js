@@ -14,7 +14,7 @@ export function defaultSave() {
       sfx: 70, bgm: 45, shake: true, dmg: true,
       particles: 'normal', lowperf: 'auto', speed: 1, vibrate: true,
     },
-    codex: { weapon: [], relic: [], enemy: [], boss: [] },
+    codex: { weapon: [], relic: [], enemy: [], boss: [], synergy: [], boon: [], lore: [] },
     achievements: [],
     leaderboard: { main: [], endless: [], daily: [] },
     stats: { runs: 0, wins: 0, kills: 0, bestTime: 0, bestScore: 0, characters: [] },
@@ -42,7 +42,7 @@ export function migrateSave(raw) {
       if (lv > 0) out.talents[t.id] = lv;
     }
   }
-  for (const k of ['weapon', 'relic', 'enemy', 'boss']) {
+  for (const k of ['weapon', 'relic', 'enemy', 'boss', 'synergy', 'boon', 'lore']) {
     if (raw.codex && Array.isArray(raw.codex[k])) out.codex[k] = [...new Set(raw.codex[k].filter(x => typeof x === 'string'))];
   }
   for (const mode of ['main', 'endless', 'daily']) {
@@ -79,7 +79,7 @@ export function talentSpent(save) {
 }
 
 export function talentBonuses(save) {
-  const b = { hp: 0, damage: 0, move: 0, pickup: 0, luck: 0, regen: 0, reroll: 0, shield: 0 };
+  const b = { hp: 0, damage: 0, move: 0, pickup: 0, luck: 0, regen: 0, reroll: 0, shield: 0, energy: 0, crit: 0, haste: 0 };
   for (const t of TALENTS) {
     const lv = save.talents[t.id] || 0;
     if (!lv) continue;
@@ -91,6 +91,9 @@ export function talentBonuses(save) {
     else if (t.id === 'recovery') b.regen += 0.25 * lv;
     else if (t.id === 'starting') b.reroll += lv;
     else if (t.id === 'shield') b.shield += lv;
+    else if (t.id === 'energy') b.energy += 0.12 * lv;
+    else if (t.id === 'crit') b.crit += 0.02 * lv;
+    else if (t.id === 'haste') b.haste += 0.04 * lv;
   }
   return b;
 }

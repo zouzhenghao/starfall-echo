@@ -436,6 +436,12 @@ b { font-weight: 700; }
   font-size: 12px; line-height: 1.7;
 }
 .pause-build h4 { margin: 0 0 6px; font-size: 12px; color: var(--cyan); letter-spacing: .08em; }
+.pause-quick { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid rgba(94,231,255,.18); border-radius: 12px; background: rgba(8,18,38,.6); }
+.pq-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 12px; color: #a8bede; }
+.pq-row + .pq-row { border-top: 1px solid rgba(126,168,255,.08); }
+.pq-row .obs-pills { gap: 4px; }
+.pq-row .obs-pills button { padding: 4px 8px; font-size: 11px; }
+.pq-row .obs-toggle { min-width: 76px; padding: 5px 10px; font-size: 11px; }
 .pause-build .pb-row { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid rgba(126,168,255,.08); }
 .pause-build .pb-row span:last-child { color: var(--amber); font-weight: 700; }
 .result-assisted {
@@ -450,6 +456,13 @@ b { font-weight: 700; }
   box-shadow: 0 0 60px rgba(94, 231, 255, .18), var(--shadow);
   padding: 18px 16px;
 }
+ .obs-preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.obs-preset {
+  flex: 1 1 0; min-width: 54px; padding: 7px 5px; font-size: 11px; font-weight: 800;
+  border-radius: 9px; background: rgba(199,140,255,.1); border: 1px solid rgba(199,140,255,.35); color: #e6d7ff;
+}
+.obs-preset:hover, .obs-preset.active { background: rgba(199,140,255,.28); border-color: #c78cff; color: #fff; }
+.shop-panel .levelup-head .levelup-tag { color: #c78cff; }
 .observer-head { text-align: center; margin-bottom: 14px; }
 .observer-kicker {
   font: 700 10px/1 ui-monospace, Consolas, monospace; letter-spacing: .22em; color: var(--cyan);

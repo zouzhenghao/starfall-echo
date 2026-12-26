@@ -47,6 +47,7 @@ function refreshChars() {
 }
 
 function go(name) {
+  observerPanelOpen = false;
   ui.hideAllOverlays();
   input.setEnabled(name === 'game');
   if (name !== 'game') { engine = null; running = false; sound.stopBgm(); }
@@ -98,7 +99,9 @@ $('#btn-observer').addEventListener('click', e => { e.stopPropagation(); toggleO
 let observerPanelOpen = false;
 function toggleObserverPanel(fromTitle = false) {
   if (!observer.unlocked) return;
-  observerPanelOpen = !observerPanelOpen;
+  const willOpen = !observerPanelOpen;
+  if (willOpen && paused) togglePause(false);
+  observerPanelOpen = willOpen;
   ui.showOverlay('overlay-observer', observerPanelOpen);
   if (observerPanelOpen) {
     if (fromTitle) $('#observer-status').textContent = '协议已解锁 · 进入战斗后可注入指令';
@@ -114,8 +117,12 @@ function refreshObserverPanel() {
   });
   document.querySelectorAll('.obs-pills').forEach(g => {
     const key = g.dataset.obsGroup;
-    g.querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.val) === observer.flags[key]));
+    g.querySelectorAll('button').forEach(b => {
+      const val = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
+      b.classList.toggle('active', val === observer.flags[key]);
+    });
   });
+  document.querySelectorAll('.obs-preset').forEach(b => b.classList.remove('active'));
   if (!observerPanelOpen) return;
   $('#observer-status').textContent = engine
     ? `辅助标记：${engine.assisted ? engine.assistFlags.join(' / ') || '已激活' : '待命'}`
@@ -128,15 +135,24 @@ document.querySelectorAll('.obs-toggle').forEach(b => b.addEventListener('click'
 }));
 document.querySelectorAll('.obs-pills').forEach(g => g.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  observer.setFlag(g.dataset.obsGroup, Number(b.dataset.val));
-  if (g.dataset.obsGroup === 'speed') speed = observer.flags.speed;
+  const key = g.dataset.obsGroup;
+  observer.setFlag(key, key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
+  if (key === 'speed') speed = observer.flags.speed;
   if (engine) observer.syncEngine(engine, 0);
+  refreshObserverPanel();
+}));
+document.querySelectorAll('.obs-preset').forEach(b => b.addEventListener('click', () => {
+  const msg = observer.applyPreset(b.dataset.preset);
+  speed = observer.flags.speed;
+  if (engine) observer.syncEngine(engine, 0);
+  document.querySelectorAll('.obs-preset').forEach(x => x.classList.toggle('active', x === b && b.dataset.preset !== 'reset'));
+  ui.toast('◈ ' + msg, 1800);
   refreshObserverPanel();
 }));
 document.querySelectorAll('.obs-action').forEach(b => b.addEventListener('click', () => {
   if (!engine) { ui.toast('请先进入战斗'); return; }
   const msg = observer.cheatAction(engine, b.dataset.action);
-  if (b.dataset.action === 'maxBuild') ui._lastBuildKey = null;
+  if (b.dataset.action === 'maxBuild' || b.dataset.action === 'resetBuild') { ui._lastBuildKey = null; ui._lastSynKey = null; }
   observer.syncEngine(engine, 0);
   ui.toast('◈ ' + msg, 2000);
   refreshObserverPanel();
@@ -268,16 +284,16 @@ function startRun(mode = currentMode, charId = selectedChar) {
     input.setEnabled(false);
   } else input.setEnabled(true);
   sound.startBgm();
-  // 记录初始图鉴
-  store.discover('weapon', engine.char.startWeapon);
+  // 记录初始图鉴（辅助局不入账）
+  if (!engine.assisted) store.discover('weapon', engine.char.startWeapon);
   ui.toast(`${engine.char.name} · ${mode === 'daily' ? '今日种子 ' + engine.dailyKey : '启程'}`, 1800);
 }
 
 function togglePause(force) {
-  if (!engine || ['victory', 'defeat', 'levelup', 'boon'].includes(engine.state)) return;
+  if (!engine || observerPanelOpen || ['victory', 'defeat', 'levelup', 'boon', 'shop'].includes(engine.state)) return;
   paused = force === undefined ? !paused : force;
   ui.showOverlay('overlay-pause', paused);
-  if (paused) $('#pause-build').classList.add('hidden');
+  if (paused) { $('#pause-build').classList.add('hidden'); $('#pause-quick-settings').classList.add('hidden'); }
   $('#pause-info').textContent = `${engine.char.name} · Lv.${engine.player.level} · ${engine.biome.name}`;
   input.setEnabled(!paused);
   if (paused) input.reset();
@@ -285,20 +301,54 @@ function togglePause(force) {
 
 $('#btn-pause').addEventListener('click', () => togglePause());
 $('#btn-resume').addEventListener('click', () => togglePause(false));
+function refreshPauseQuick() {
+  const s = store.get().settings;
+  const setBtn = (sel, on, label) => {
+    const el = $(sel);
+    el.classList.toggle('on', !!on);
+    el.innerHTML = `${label} <em>${on ? 'ON' : 'OFF'}</em>`;
+  };
+  document.querySelectorAll('#pq-speed button').forEach(b => b.classList.toggle('active', Number(b.dataset.v) === speed));
+  setBtn('#pq-vibrate', s.vibrate !== false, s.vibrate !== false ? '开' : '关');
+  setBtn('#pq-shake', s.shake !== false, s.shake !== false ? '开' : '关');
+  const muted = s.sfx === 0 && s.bgm === 0;
+  setBtn('#pq-sound', !muted, muted ? '关' : '开');
+}
 $('#btn-pause-build').addEventListener('click', () => {
   const el = $('#pause-build');
-  el.classList.toggle('hidden');
-  if (!el.classList.contains('hidden')) el.innerHTML = ui.renderPauseBuild(engine);
+  const show = el.classList.contains('hidden');
+  el.classList.toggle('hidden', !show);
+  $('#pause-quick-settings').classList.add('hidden');
+  if (show) el.innerHTML = ui.renderPauseBuild(engine);
 });
 $('#btn-pause-settings').addEventListener('click', () => {
-  // 暂停期间快速打开设置弹窗：直接退回标题页设置，本局按放弃处理提示
-  ui.toast('返回主界面设置后可继续新一局');
-  go('settings');
+  const el = $('#pause-quick-settings');
+  const show = el.classList.contains('hidden');
+  el.classList.toggle('hidden', !show);
+  $('#pause-build').classList.add('hidden');
+  if (show) refreshPauseQuick();
+});
+$('#pq-speed').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  speed = Number(b.dataset.v);
+  if (observer.unlocked) observer.setFlag('speed', speed);
+  $('#btn-speed').textContent = speed + '×';
+  refreshPauseQuick();
+});
+$('#pq-vibrate').addEventListener('click', () => { onSettingChange('vibrate', store.get().settings.vibrate === false); refreshPauseQuick(); });
+$('#pq-shake').addEventListener('click', () => { onSettingChange('shake', store.get().settings.shake === false); refreshPauseQuick(); });
+$('#pq-sound').addEventListener('click', () => {
+  const muted = store.get().settings.sfx === 0 && store.get().settings.bgm === 0;
+  onSettingChange('sfx', muted ? 70 : 0);
+  onSettingChange('bgm', muted ? 45 : 0);
+  $('#btn-mute').textContent = muted ? '♪' : '✕';
+  refreshPauseQuick();
 });
 $('#btn-quit').addEventListener('click', () => { running = false; go('title'); });
 $('#btn-speed').addEventListener('click', () => {
   const opts = [1, 1.5, 2];
   speed = opts[(opts.indexOf(speed) + 1) % opts.length];
+  if (observer.unlocked) observer.setFlag('speed', speed);
   $('#btn-speed').textContent = speed + '×';
   ui.toast(`战斗速度 ${speed}×`, 900);
 });
@@ -316,13 +366,40 @@ $('#btn-result-home').addEventListener('click', () => go('title'));
 input.onAction(k => {
   sound.unlock();
   if (!engine) return;
-  if (k === 'escape' || k === 'p') { togglePause(); return; }
+  if (k === 'escape' || k === 'p') {
+    if (observerPanelOpen) toggleObserverPanel();
+    else if (engine.state === 'shop') closeShop();
+    else togglePause();
+    return;
+  }
   if (k === 'q') { triggerUltimate(); return; }
+  if (engine.state === 'shop') {
+    if (k === '1' || k === '2' || k === '3') buyShop(Number(k) - 1);
+    return;
+  }
   if (engine.state === 'levelup' || engine.state === 'boon') {
     if (k === '1' || k === '2' || k === '3') pickChoice(Number(k) - 1);
     if (k === 'r' && engine.state === 'levelup') doReroll();
   }
 });
+
+function buyShop(idx) {
+  if (!engine || engine.state !== 'shop') return;
+  if (engine.buyShop(idx)) {
+    sound.play('dust');
+    ui.showOverlay('overlay-shop', false);
+    ui._lastBuildKey = null; ui._lastSynKey = null;
+    input.setEnabled(true);
+    ui.toast('⚖ 星环交易完成', 1600);
+  } else ui.toast('星尘不足');
+}
+function closeShop() {
+  if (!engine || engine.state !== 'shop') return;
+  engine.closeShop();
+  ui.showOverlay('overlay-shop', false);
+  input.setEnabled(true);
+}
+$('#btn-shop-skip').addEventListener('click', closeShop);
 
 function pickChoice(idx) {
   if (!engine) return;
@@ -381,6 +458,13 @@ function checkAchievements(sum) {
   const c = CHARACTERS.find(x => x.id === sum.charId);
   if (c && !save.stats.characters.includes(c.id)) store.update(s => s.stats.characters.push(c.id));
   test('allchar', store.get().stats.characters.length >= CHARACTERS.length);
+  test('combo100', sum.maxCombo >= 100);
+  test('ult5', (sum.ults || 0) >= 5);
+  test('synergy3', (sum.synergies?.length || 0) >= 3);
+  test('bossAll', sum.bosses >= 4);
+  test('contractAll', sum.contractsDone >= sum.contractsTotal && sum.contractsTotal >= 3);
+  test('endless15', sum.mode === 'endless' && sum.time >= 900);
+  test('merchant', (sum.shopBought || 0) >= 1);
   return got;
 }
 
@@ -464,6 +548,21 @@ function consumeEvents() {
       case 'supply':
         ui.toast('✦ 补给舱已空投，去拾取！', 2000);
         break;
+      case 'ship':
+        ui.toast('⚖ 星环商船抵达，拾取紫色信标进行交易', 2600);
+        break;
+      case 'shop':
+        sound.play('event');
+        ui.renderShop(engine, buyShop, closeShop);
+        input.setEnabled(false);
+        input.reset();
+        break;
+      case 'shopBuy':
+        ui.toast(`⚖ 已购入：${ev.offer.name}`, 1800);
+        break;
+      case 'solarflare':
+        ui.toast('☀ 恒星耀斑爆发', 1200);
+        break;
       case 'supplyOpen':
         sound.play('dust');
         ui.toast('✦ 补给舱开启：免费升阶 + 星尘', 2200);
@@ -523,12 +622,12 @@ function consumeEvents() {
         ui.toast(`进入 ${ev.name}`, 2000);
         break;
       case 'kill':
-        if (ev.isBoss) discover('boss', ev.type);
-        else if (ev.elite) discover('enemy', ev.type);
+        if (ev.isBoss) discover('boss', ev.enemyType);
+        else if (ev.elite) discover('enemy', ev.enemyType);
         break;
       case 'ach': {
         const a = ACHIEVEMENTS.find(x => x.id === ev.id);
-        if (a && store.unlockAchievement(a.id)) ui.toast(`❖ 成就达成：${a.name}`, 2400);
+        if (a && !engine.assisted && store.unlockAchievement(a.id)) ui.toast(`❖ 成就达成：${a.name}`, 2400);
         break;
       }
       case 'victory':
@@ -552,7 +651,7 @@ function frame(ts) {
   if (engine.hitStop > 0) {
     engine.hitStop = Math.max(0, engine.hitStop - dt);
   } else if (!paused && !observerPanelOpen && engine.state === 'playing') {
-    if (observer.flags.autoPilot && engine.energy >= engine.maxEnergy && engine.ultCd <= 0) triggerUltimate();
+    if ((observer.flags.autoPilot || observer.flags.autoUlt) && engine.energy >= engine.maxEnergy && engine.ultCd <= 0) triggerUltimate();
     acc += dt * speed;
     const step = 1 / 60;
     let n = 0;
@@ -569,6 +668,7 @@ function frame(ts) {
     lastHudUpdate = ts;
     ui.updateHud(engine, speed, engine.player.dodgeCd / engine.player.dodgeMax);
     if (observerPanelOpen) refreshObserverPanel();
+    else if (observer.flags.telemetry) refreshObserverPanel();
   }
 }
 
@@ -588,6 +688,7 @@ window.Starfall = {
   version: VERSION,
   store,
   ui,
+  input,
   observer,
   get engine() { return engine; },
   startRun,

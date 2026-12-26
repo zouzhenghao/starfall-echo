@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { GameEngine } from '../js/engine.js';
 import { RNG, dailySeed, dailyKey, hashString } from '../js/rng.js';
 import { createStore, defaultSave, migrateSave, talentBonuses, talentSpent } from '../js/storage.js';
-import { CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, TALENTS, ENEMIES, BOSSES, CONTRACTS } from '../js/data.js';
+import { CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, TALENTS, ENEMIES, BOSSES, CONTRACTS, BOONS, SHIP_OFFERS, EVENTS, SYNERGIES } from '../js/data.js';
+import { ObserverProtocol, OBSERVER_PRESETS, AI_PROFILES, SMOOTH_LEVELS } from '../js/cheats.js';
 
 let passed = 0;
 function test(name, fn) {
@@ -339,6 +340,185 @@ test('星潮警报与星域档案解锁', () => {
   assert.equal(e.waveIndex, 1);
   assert.ok(e.enemies.length > before);
   assert.ok(e.enemies.some(x => x.elite && x.affix));
+});
+
+
+test('修复回归：前三分钟无伤与自爆击杀结算', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 2001 });
+  e.time = 100; e._hurtPlayer(10);
+  assert.equal(e.stats.noHit3, false, '前三分钟内受伤应清零');
+  e.time = 181; e.stats.noHit3 = true; e._checkAchievementsLive();
+  assert.equal(e.stats.noHit3, true, 'noHit3 不应在 180 秒后自动清零');
+
+  const e2 = new GameEngine({ mode: 'main', charId: 'ranger', seed: 2002 });
+  const bomber = e2._spawnEnemy('bomber');
+  bomber.x = e2.player.x + 5; bomber.y = e2.player.y;
+  e2.player.invuln = 10;
+  e2.step(1 / 60, {});
+  assert.equal(bomber.dead, true);
+  assert.equal(e2.stats.kills, 1, '自爆应计入击杀');
+  assert.ok(e2.player.xp > 0 || e2.drops.some(d => d.kind === 'xp'), '自爆应产出经验');
+  assert.ok(e2.drainEvents().some(ev => ev.type === 'kill'), '自爆应发出击杀事件');
+});
+
+test('修复回归：熔岩裂隙生效与死亡敌人不被锁定', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 2003 });
+  e.hazards.push({ kind: 'meteorWarn', x: 120, y: 0, radius: 60, damage: 40, life: 0.01, maxLife: 0.75 });
+  e._updateHazards(0.02);
+  assert.ok(e.hazards.some(h => h.kind === 'lava'), '陨石落地后应生成熔岩裂隙');
+  const target = e._spawnEnemy('drifter');
+  target.x = 120; target.y = 0;
+  const hpBefore = target.hp;
+  for (let i = 0; i < 30; i++) { e._buildGrid(); e._updateHazards(0.05); }
+  assert.ok(target.hp < hpBefore, '熔岩应持续灼伤范围内异体');
+  target.hp = 0; target.dead = true;
+  assert.equal(e._nearestEnemy(0, 0, 999), null, '已死亡敌人不应被索敌');
+  assert.equal(e._nearestN(1, 0, 0, 999).length, 0);
+});
+
+test('观测者 AI 行走平滑：转角受限、速度模拟量连续', () => {
+  const e = new GameEngine({ mode: 'endless', charId: 'ranger', seed: 3001 });
+  const obs = new ObserverProtocol();
+  obs.unlocked = true;
+  obs.setFlag('autoPilot', true);
+  obs.setFlag('smoothness', 3);
+  obs.syncEngine(e, 0);
+  e.energy = 0;
+  let prevAngle = null, maxStep = 0, sumStep = 0, n = 0;
+  for (let i = 0; i < 60 * 35; i++) {
+    if (e.state === 'levelup') { obs.autoChoose(e); e.drainEvents(); }
+    if (e.state !== 'playing') break;
+    const v = obs.autoInput(e, 1 / 60);
+    const len = Math.hypot(v.x, v.y);
+    assert.ok(len >= 0.25 && len <= 1.001, `油门越界: ${len}`);
+    if (len > 0.05) {
+      const a = Math.atan2(v.y, v.x);
+      if (prevAngle !== null) {
+        let d = Math.abs(a - prevAngle);
+        if (d > Math.PI) d = Math.PI * 2 - d;
+        maxStep = Math.max(maxStep, d); sumStep += d; n++;
+      }
+      prevAngle = a;
+    }
+    e.step(1 / 60, v);
+    obs.syncEngine(e, 1 / 60);
+  }
+  assert.ok(n > 500, '应有足量移动样本');
+  assert.ok(maxStep < 0.16, `单帧转向过大: ${(maxStep * 180 / Math.PI).toFixed(1)}°`);
+  assert.ok(sumStep / n < 0.03, `平均抖动过高: ${(sumStep / n * 180 / Math.PI).toFixed(2)}°`);
+  assert.ok(obs.trail.length > 10, '应记录平滑路径拖尾');
+  assert.ok(obs.metrics.turnDeg < 220, '角速度应受限');
+});
+
+test('观测者 v2：预设、相位冻结、牵引、必暴与辅助标记', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 3002 });
+  const obs = new ObserverProtocol();
+  obs.unlocked = true;
+  assert.ok(OBSERVER_PRESETS.sightseeing && AI_PROFILES.harvest && SMOOTH_LEVELS.length === 4);
+  obs.applyPreset('cinematic');
+  obs.syncEngine(e, 1 / 60);
+  assert.equal(e.enemyTimeScale, 0.16);
+  assert.equal(obs.flags.smoothness, 4);
+  obs.applyPreset('sightseeing');
+  obs.syncEngine(e, 1 / 60);
+  assert.equal(e.cheatMagnet, 40);
+  obs.applyPreset('farming');
+  obs.syncEngine(e, 1 / 60);
+  assert.equal(e.cheatCrit, 1);
+  assert.ok(e.cheatMagnet > 0 && e.assistFlags.includes('timeFreeze'));
+  const before = e.pickupRadius;
+  e.cheatMagnet = 0;
+  assert.ok(before > e.pickupRadius * 10, '全域牵引应大幅扩大拾取范围');
+  assert.equal(e.assisted, true);
+  assert.ok(e.assistFlags.includes('timeFreeze') && e.assistFlags.includes('god'));
+  assert.ok(obs.telemetryText(e, 60, 16.6).includes('TELEMETRY v2'));
+  assert.equal(obs.applyPreset('reset').includes('复位'), true);
+  obs.syncEngine(e, 1 / 60);
+  assert.equal(e.enemyTimeScale, 1);
+});
+
+test('观测者 v2：新战场指令完整生效', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 3003 });
+  const obs = new ObserverProtocol();
+  obs.unlocked = true;
+  obs.syncEngine(e, 0);
+  assert.ok(obs.cheatAction(e, 'summonWave').includes('星潮'));
+  assert.equal(e.waveIndex, 1);
+  assert.ok(obs.cheatAction(e, 'triggerEvent').includes('环境事件'));
+  assert.ok(e.activeEvent && EVENTS.some(ev => ev.id === e.activeEvent.id));
+  assert.ok(obs.cheatAction(e, 'fillUlt').includes('星能'));
+  assert.equal(e.energy, e.maxEnergy);
+  assert.ok(obs.cheatAction(e, 'supplyRain').includes('补给舱'));
+  assert.equal(e.drops.filter(d => d.kind === 'pod').length, 5);
+  assert.ok(obs.cheatAction(e, 'completeContracts').includes('契约'));
+  assert.ok(e.contracts.every(c => c.done));
+  assert.ok(obs.cheatAction(e, 'summonBoss').includes('召唤'));
+  assert.ok(e.boss);
+  assert.ok(obs.cheatAction(e, 'killBoss').includes('抹除'));
+  assert.equal(e.boss, null);
+  assert.equal(e.stats.bossesKilled, 1);
+});
+
+test('v1.3 新武器、新异体、新连携与祝福', () => {
+  assert.ok(WEAPON_MAP.rail && WEAPON_MAP.ionlance && WEAPON_MAP.storm && WEAPON_MAP.tempest);
+  assert.ok(WEAPON_MAP.ionlance.evolved && WEAPON_MAP.tempest.evolved);
+  assert.equal(WEAPONS.filter(w => w.evolved).length, WEAPONS.filter(w => w.evolveTo).length);
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 4001 });
+  e.weapons = [
+    { id: 'rail', level: 5, cd: 0 }, { id: 'storm', level: 5, cd: 0 },
+    { id: 'arc', level: 1, cd: 0 }, { id: 'orbit', level: 1, cd: 0 },
+    { id: 'singularity', level: 1, cd: 0 }, { id: 'flame', level: 1, cd: 0 },
+  ];
+  assert.ok(e.hasSynergy('ionstorm') && e.hasSynergy('gravitywell'));
+  const railTarget = e._spawnEnemy('drifter');
+  railTarget.x = e.player.x + 160; railTarget.y = e.player.y;
+  e._fireWeapon(e.weaponStats(e.weapons[0]));
+  assert.ok(e.hazards.some(h => h.kind === 'ionTrail'), '磁轨应留下电离轨迹');
+  e._fireWeapon(e.weaponStats(e.weapons[1]));
+  assert.ok(e.hazards.some(h => h.kind === 'stormCloud'), '雷暴信标应生成雷云');
+  const orbiter = e._spawnEnemy('wisp');
+  const reflect = e._spawnEnemy('warden');
+  assert.equal(orbiter.behavior, 'orbiter');
+  assert.equal(reflect.behavior, 'reflect');
+  e._updateEnemies(1 / 60);
+  assert.ok(Number.isFinite(orbiter.x) && Number.isFinite(reflect.x));
+  for (const id of ['singularitycore', 'solarflare', 'soulbound']) {
+    assert.ok(BOONS.some(b => b.id === id));
+  }
+});
+
+test('星环商船：空投、交易扣费与奖励发放', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 4002 });
+  e.stats.dust = 500;
+  assert.ok(SHIP_OFFERS.length >= 4);
+  e.openShop();
+  assert.equal(e.state, 'shop');
+  assert.equal(e.shopChoices.length, 3);
+  const offer = e.shopChoices[0];
+  const ok = e.buyShop(0);
+  assert.equal(ok, true);
+  assert.equal(e.state, 'playing');
+  assert.equal(e.stats.dust, 500 - offer.price);
+  assert.equal(e.shopBought, 1);
+  assert.ok(e.drainEvents().some(ev => ev.type === 'shopBuy'));
+  // 跳过交易不扣费
+  e.openShop();
+  const dust = e.stats.dust;
+  assert.equal(e.closeShop(), true);
+  assert.equal(e.stats.dust, dust);
+  assert.equal(e.state, 'playing');
+});
+
+test('成就事件去重与新增契约轨道', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 4003 });
+  e.stats.maxCombo = 120; e.stats.ults = 6;
+  e._checkAchievementsLive(); e._checkAchievementsLive();
+  const achs = e.drainEvents().filter(ev => ev.type === 'ach').map(ev => ev.id);
+  for (const id of ['combo100', 'ult5']) {
+    assert.equal(achs.filter(x => x === id).length, 1, `${id} 应只触发一次`);
+  }
+  const tracks = new Set(CONTRACTS.map(c => c.track));
+  for (const t of ['ults', 'fevers', 'boons', 'synergies']) assert.ok(tracks.has(t));
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

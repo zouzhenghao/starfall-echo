@@ -85,6 +85,11 @@ export class Renderer {
     if (engine.observer?.flags.telemetry) this._drawObserverOverlay(ctx, engine);
     ctx.restore();
 
+    // 星蚀暗幕
+    if (engine.activeEvent?.id === 'eclipse') {
+      ctx.fillStyle = 'rgba(10,6,26,0.22)';
+      ctx.fillRect(0, 0, w, h);
+    }
     // 暗角 + 低血量脉冲
     const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, Math.max(w, h) * 0.75);
     grad.addColorStop(0, 'rgba(0,0,0,0)');
@@ -142,6 +147,26 @@ export class Renderer {
         ctx.fillStyle = `rgba(255,120,60,${k * 0.25})`;
         ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.radius * k, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
+      } else if (hz.kind === 'stormCloud') {
+        const a = Math.min(0.55, hz.life / hz.maxLife * 0.55);
+        ctx.save();
+        const g = ctx.createRadialGradient(hz.x, hz.y, 4, hz.x, hz.y, hz.radius);
+        g.addColorStop(0, `rgba(167,139,250,${a * 0.65})`);
+        g.addColorStop(0.6, `rgba(94,231,255,${a * 0.22})`);
+        g.addColorStop(1, 'rgba(94,231,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = `rgba(167,139,250,${a})`; ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      } else if (hz.kind === 'ionTrail') {
+        const a = Math.min(0.5, hz.life / hz.maxLife * 0.5);
+        const g = ctx.createRadialGradient(hz.x, hz.y, 1, hz.x, hz.y, hz.radius);
+        g.addColorStop(0, `rgba(124,233,255,${a})`);
+        g.addColorStop(1, 'rgba(124,233,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.radius, 0, Math.PI * 2); ctx.fill();
       } else if (hz.kind === 'lava') {
         const a = Math.min(0.4, hz.life / hz.maxLife * 0.4);
         const g = ctx.createRadialGradient(hz.x, hz.y, 2, hz.x, hz.y, hz.radius);
@@ -193,6 +218,16 @@ export class Renderer {
         ctx.fillStyle = '#6ee7a8'; ctx.shadowColor = '#6ee7a8'; ctx.shadowBlur = 12;
         ctx.fillRect(d.x - 2, d.y - 7 + bob, 4, 14);
         ctx.fillRect(d.x - 7, d.y - 2 + bob, 14, 4);
+      } else if (d.kind === 'ship') {
+        const pulse = 1 + Math.sin(d.phase * 2.2) * 0.1;
+        ctx.shadowColor = '#c78cff'; ctx.shadowBlur = 22;
+        ctx.strokeStyle = 'rgba(199,140,255,0.65)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(d.x, d.y, 28 * pulse, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#c78cff';
+        ctx.beginPath(); ctx.roundRect(d.x - 13, d.y - 11 + bob, 26, 22, 7); ctx.fill();
+        ctx.fillStyle = '#1a1030'; ctx.fillRect(d.x - 8, d.y - 3 + bob, 16, 6);
+        ctx.fillStyle = '#fff3ff'; ctx.font = '800 12px system-ui'; ctx.textAlign = 'center';
+        ctx.fillText('⚖', d.x, d.y + 31 + bob);
       } else if (d.kind === 'pod') {
         const pulse = 1 + Math.sin(d.phase * 2) * 0.08;
         ctx.shadowColor = '#ffcb6b'; ctx.shadowBlur = 18;
@@ -241,6 +276,29 @@ export class Renderer {
         case 'charge':
           ctx.beginPath(); ctx.moveTo(r * 1.3, 0); ctx.lineTo(-r, -r * 0.8); ctx.lineTo(-r * 0.4, 0); ctx.lineTo(-r, r * 0.8);
           ctx.closePath(); ctx.fill(); ctx.stroke(); break;
+        case 'orbiter':
+          ctx.beginPath();
+          for (let i = 0; i < 4; i++) {
+            const a = i * Math.PI / 2 + engine.time * 2.4;
+            const px = Math.cos(a) * r * 1.15, py = Math.sin(a) * r * 1.15;
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2); ctx.fill();
+          break;
+        case 'reflect':
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const a = i * Math.PI / 3;
+            const px = Math.cos(a) * r, py = Math.sin(a) * r;
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          if ((engine.time % 2.5) < 0.28) {
+            ctx.strokeStyle = '#fff3ff'; ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.arc(0, 0, r + 6, 0, Math.PI * 2); ctx.stroke();
+          }
+          break;
         case 'boss': {
           ctx.rotate(engine.time * 0.5);
           ctx.beginPath();
@@ -369,33 +427,72 @@ export class Renderer {
   _drawObserverOverlay(ctx, engine) {
     const obs = engine.observer;
     const p = engine.player;
-    const v = obs?.lastVector || { x: 0, y: 0 };
-    if (obs?.flags.autoPilot) {
-      // 决策向量
-      ctx.save();
+    if (!obs) return;
+    const v = obs.lastVector || { x: 0, y: 0 };
+    const steer = obs.steer || { x: 1, y: 0 };
+    ctx.save();
+
+    // 相位冻结：冷色时间波纹
+    if (obs.flags.timeFreeze) {
+      ctx.strokeStyle = 'rgba(155,233,255,0.22)'; ctx.lineWidth = 1.5;
+      for (let i = 0; i < 3; i++) {
+        const r = ((engine.time * 40 + i * 90) % 270);
+        ctx.globalAlpha = 1 - r / 270;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    if (obs.flags.autoPilot) {
+      // 平滑路径拖尾
+      const trail = obs.trail || [];
+      if (trail.length > 1) {
+        ctx.lineWidth = 2;
+        for (let i = 1; i < trail.length; i++) {
+          const k = i / trail.length;
+          ctx.strokeStyle = `rgba(94,231,255,${(k * 0.36).toFixed(3)})`;
+          ctx.beginPath(); ctx.moveTo(trail[i - 1].x, trail[i - 1].y); ctx.lineTo(trail[i].x, trail[i].y); ctx.stroke();
+        }
+      }
+      // 敌弹预测弹道
+      for (const seg of obs.predicted || []) {
+        ctx.strokeStyle = `rgba(255,107,138,${(0.18 + seg.w * 0.5).toFixed(3)})`;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.moveTo(seg.x1, seg.y1); ctx.lineTo(seg.x2, seg.y2); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      // 转向弧：当前朝向 → 期望方向
+      const a0 = Math.atan2(steer.y, steer.x);
+      const a1 = Math.atan2(obs.desired.y, obs.desired.x);
+      ctx.strokeStyle = 'rgba(255,203,107,0.42)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 36, a0, a1, Math.abs(a1 - a0) > Math.PI); ctx.stroke();
+      // 油门环
+      ctx.strokeStyle = 'rgba(94,231,255,0.5)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 22 + 10 * (obs.throttle || 0), -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * (obs.throttle || 0)); ctx.stroke();
+      // 决策向量与箭头
+      const tipX = p.x + v.x * 95, tipY = p.y + v.y * 95;
       ctx.strokeStyle = '#5ee7ff'; ctx.fillStyle = '#5ee7ff'; ctx.lineWidth = 2;
       ctx.setLineDash([5, 4]);
-      ctx.beginPath(); ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x + v.x * 90, p.y + v.y * 90); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(tipX, tipY); ctx.stroke();
       ctx.setLineDash([]);
       const a = Math.atan2(v.y, v.x);
       ctx.beginPath();
-      ctx.moveTo(p.x + v.x * 90, p.y + v.y * 90);
-      ctx.lineTo(p.x + v.x * 90 - Math.cos(a - 0.4) * 10, p.y + v.y * 90 - Math.sin(a - 0.4) * 10);
-      ctx.lineTo(p.x + v.x * 90 - Math.cos(a + 0.4) * 10, p.y + v.y * 90 - Math.sin(a + 0.4) * 10);
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX - Math.cos(a - 0.4) * 10, tipY - Math.sin(a - 0.4) * 10);
+      ctx.lineTo(tipX - Math.cos(a + 0.4) * 10, tipY - Math.sin(a + 0.4) * 10);
       ctx.closePath(); ctx.fill();
       // 威胁半径
-      ctx.strokeStyle = 'rgba(255,107,138,0.28)'; ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255,107,138,0.26)'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.arc(p.x, p.y, obs.threatRadius || 120, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
     }
-    if (obs?.flags.god) {
-      ctx.save();
+    if (obs.flags.god) {
       ctx.strokeStyle = 'rgba(94,231,255,0.45)'; ctx.lineWidth = 1.5;
       ctx.setLineDash([3, 5]);
       ctx.beginPath(); ctx.arc(p.x, p.y, p.radius + 15 + Math.sin(engine.time * 4) * 2, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   _drawEffects(ctx, engine, view) {

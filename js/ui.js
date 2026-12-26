@@ -35,7 +35,7 @@ export class UI {
     if (el) el.classList.toggle('hidden', !visible);
   }
   hideAllOverlays() {
-    ['overlay-levelup', 'overlay-pause', 'overlay-result', 'overlay-observer'].forEach(id => this.showOverlay(id, false));
+    ['overlay-levelup', 'overlay-pause', 'overlay-result', 'overlay-observer', 'overlay-shop'].forEach(id => this.showOverlay(id, false));
   }
 
   renderTitle(save) {
@@ -185,7 +185,7 @@ export class UI {
     wrap.innerHTML = choices.map((c, i) => {
       const r = RARITY[c.rarity] || RARITY.common;
       const tag = c.type === 'evolve' ? '进化' : c.type === 'relic' ? '遗物' : c.isNew ? '新武器' : '升阶';
-      const lvl = c.type === 'evolve' ? 'EVOLVE' : c.type === 'relic' ? `Lv.${c.level} → ${c.level + 1}` : `Lv.${c.level} → ${c.level + 1}`;
+      const lvl = boonMode ? '星环赐福 · 永久生效' : c.type === 'evolve' ? 'EVOLVE' : `Lv.${c.level} → ${c.level + 1}`;
       return `<button class="up-card ${r.cls}" data-pick="${i}">
         <div class="up-icon">${c.icon}</div>
         <div class="up-body">
@@ -205,10 +205,30 @@ export class UI {
     rr.onclick = onReroll;
   }
 
+  renderShop(engine, onBuy, onSkip) {
+    $('shop-dust').textContent = engine.stats.dust;
+    $('shop-cards').innerHTML = engine.shopChoices.map((o, i) => {
+      const afford = engine.stats.dust >= o.price;
+      return `<button class="up-card rare" data-buy="${i}" ${afford ? '' : 'disabled'}>
+        <div class="up-icon">${o.icon}</div>
+        <div class="up-body">
+          <div class="up-title">${esc(o.name)} <span class="tag legend">✦ ${o.price}</span></div>
+          <div class="up-desc">${esc(o.desc)}</div>
+          <div class="card-meta">按 ${i + 1} 购买${afford ? '' : ' · 星尘不足'}</div>
+        </div>
+      </button>`;
+    }).join('');
+    $('shop-cards').querySelectorAll('[data-buy]').forEach(b => {
+      if (!b.disabled) b.addEventListener('click', () => onBuy(Number(b.dataset.buy)));
+    });
+    $('btn-shop-skip').onclick = onSkip;
+    this.showOverlay('overlay-shop', true);
+  }
+
   clearTransient() {
     this.loreUntil = 0; this.bossBannerUntil = 0; this.feverUntil = 0;
     this._lastBuildKey = null; this._lastSynKey = null; this._lastContractKey = null;
-    ['hud-lore', 'hud-boss-banner', 'hud-fever', 'hud-event', 'hud-combo', 'hud-boss', 'telemetry-panel'].forEach(id => $(id)?.classList.add('hidden'));
+    ['hud-lore', 'hud-boss-banner', 'hud-fever', 'hud-event', 'hud-combo', 'hud-boss', 'telemetry-panel', 'hud-lowhp', 'hud-evolve-flash'].forEach(id => $(id)?.classList.add('hidden'));
   }
   showLore(lore) {
     $('hud-lore').innerHTML = `<b>${esc(lore.title)}</b>${esc(lore.text)}`;
@@ -305,7 +325,7 @@ export class UI {
     $('btn-observer').classList.toggle('hidden', !engine.observer?.unlocked);
     const tp = $('telemetry-panel');
     tp.classList.toggle('hidden', !engine.observer?.flags.telemetry);
-    if (engine.observer?.flags.telemetry) tp.textContent = engine.observer.telemetryText(engine, this.fps || 60);
+    if (engine.observer?.flags.telemetry) tp.textContent = engine.observer.telemetryText(engine, this.fps || 60, 1000 / (this.fps || 60));
     const dodge = $('btn-dodge');
     dodge.classList.toggle('cooling', p.dodgeCd > 0);
     $('dodge-cd').textContent = p.dodgeCd > 0 ? p.dodgeCd.toFixed(1) : '';

@@ -1,7 +1,6 @@
 // 《星陨回响》静态内容数据：角色、武器、遗物、敌人、星王、星域、天赋、成就
 // 纯数据模块，不依赖 DOM，便于 Node 单测直接导入。
 
-export const VERSION = '1.0.0';
 export const GAME_TITLE = '星陨回响';
 
 export const RARITY = {
@@ -81,6 +80,13 @@ export const WEAPONS = [
     desc: '收割范围内最虚弱的异体，按已损失生命追加伤害。', levelTxt: ['收割 1 目标', '范围 +20%', '伤害 +35%', '收割 +1', '击杀回血'],
     evolveTo: 'voidecho', evolveRelic: 'vampire' },
 
+  { id: 'rail', name: '磁轨炮', icon: '⇶', rarity: 'rare', maxLevel: 5, cooldown: 1.65, damage: 38, speed: 880, count: 1, pierce: 3, kind: 'rail',
+    desc: '发射瞬间贯穿战场的电离磁轨，沿途留下灼热轨迹。', levelTxt: ['基础贯穿', '伤害 +30%', '穿透 +2', '射速 +20%', '轨迹伤害翻倍'],
+    evolveTo: 'ionlance', evolveRelic: 'pierce' },
+  { id: 'storm', name: '雷暴信标', icon: '⛈', rarity: 'epic', maxLevel: 5, cooldown: 3.4, damage: 28, speed: 0, count: 1, radius: 130, kind: 'storm',
+    desc: '在敌群密集处布下雷云，持续落雷并附加短暂麻痹。', levelTxt: ['1 片雷云', '范围 +20%', '落雷 +1', '伤害 +35%', '雷云持续 +1.5 秒'],
+    evolveTo: 'tempest', evolveRelic: 'cooldown' },
+
   // ---- 进化形态 ----
   { id: 'starlink', name: '星链连射', icon: '✧', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 0.42, damage: 24, speed: 620, count: 4, pierce: 2, kind: 'bullet',
     desc: '【进化】四道星链穿透整片战场，暴击触发分裂弹。' },
@@ -106,6 +112,10 @@ export const WEAPONS = [
     desc: '【进化】三面棱镜抵消弹幕并反弹穿透光束。' },
   { id: 'voidecho', name: '虚空回响', icon: '✴', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 1.8, damage: 78, speed: 0, count: 1, radius: 220, kind: 'soul',
     desc: '【进化】同时收割三名目标，每次击杀回复生命。' },
+  { id: 'ionlance', name: '离子长枪', icon: '⟿', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 0.95, damage: 68, speed: 1100, count: 2, pierce: 6, kind: 'rail',
+    desc: '【进化】双道离子长枪贯穿整片战场，留下高伤电离裂隙。' },
+  { id: 'tempest', name: '风暴之眼', icon: '◉', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 2.2, damage: 54, speed: 0, count: 2, radius: 175, kind: 'storm',
+    desc: '【进化】两片风暴雷云笼罩战场，高频落雷并大范围麻痹。' },
 ];
 
 export const WEAPON_MAP = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
@@ -127,6 +137,9 @@ export const RELICS = [
   { id: 'bounce', name: '折跃棱晶', icon: '◇', rarity: 'epic', max: 3, desc: '弹体命中后弹射至附近目标 +1 次 / 级', effect: { bounce: 1 } },
   { id: 'shield', name: '相位护盾', icon: '◈', rarity: 'epic', max: 3, desc: '护盾上限 +1，每 12 秒恢复 1 点 / 级', effect: { shield: 1 } },
   { id: 'overdrive', name: '过载核心', icon: '✹', rarity: 'legend', max: 2, desc: '生命低于 40% 时伤害 +45% / 级、射速 +20% / 级', effect: { overdrive: 0.45 } },
+  { id: 'overclock', name: '虚空超频', icon: '⌛', rarity: 'epic', max: 3, desc: '每次击杀额外回复 +0.35 星能 / 级', effect: { energy: 0.35 } },
+  { id: 'echo', name: '回响共振', icon: '≋', rarity: 'rare', max: 3, desc: '每 10 层连击提供 +2.5% 伤害 / 级', effect: { echo: 0.025 } },
+  { id: 'barrier', name: '折射力场', icon: '◈', rarity: 'epic', max: 3, desc: '护盾抵消伤害时向四周释放冲击波，伤害 +25% / 级', effect: { barrier: 0.25 } },
 ];
 export const RELIC_MAP = Object.fromEntries(RELICS.map(r => [r.id, r]));
 
@@ -141,6 +154,8 @@ export const ENEMIES = [
   { id: 'healer', name: '愈合结节', icon: '✚', hp: 55, speed: 50, damage: 6, radius: 13, xp: 10, behavior: 'healer', color: '#6ee7a8', minTime: 240 },
   { id: 'summoner', name: '巢母', icon: '⬢', hp: 110, speed: 38, damage: 10, radius: 17, xp: 15, behavior: 'summoner', color: '#ff6b8a', minTime: 320 },
   { id: 'lancer', name: '星矛冲锋者', icon: '➤', hp: 78, speed: 76, damage: 16, radius: 14, xp: 12, behavior: 'charge', color: '#ffe07a', minTime: 420 },
+  { id: 'wisp', name: '星尘幽灯', icon: '✧', hp: 48, speed: 96, damage: 11, radius: 11, xp: 13, behavior: 'orbiter', color: '#7ce9ff', minTime: 150 },
+  { id: 'warden', name: '棱镜守卫', icon: '◆', hp: 145, speed: 44, damage: 18, radius: 19, xp: 20, behavior: 'reflect', color: '#c78cff', minTime: 300 },
 ];
 export const BOSSES = [
   { id: 'warden', name: '坠星守望者', icon: '◈', time: 180, hp: 1400, speed: 58, damage: 18, radius: 32, xp: 120, color: '#ff6b8a', pattern: 'ring', score: 600 },
@@ -153,9 +168,9 @@ export const BOSS_MAP = Object.fromEntries(BOSSES.map(b => [b.id, b]));
 export const BIOMES = [
   { name: '坠星平原', until: 180, bg: '#070d1c', grid: 'rgba(94,231,255,.06)', nebula: '#14264d', enemies: ['drifter', 'skitter', 'spitter'] },
   { name: '锈铁裂谷', until: 420, bg: '#140c1c', grid: 'rgba(255,155,110,.06)', nebula: '#3b1c3a', enemies: ['drifter', 'skitter', 'spitter', 'brute', 'splitter'] },
-  { name: '霜蚀回廊', until: 660, bg: '#081820', grid: 'rgba(110,231,255,.06)', nebula: '#103b48', enemies: ['skitter', 'brute', 'splitter', 'bomber', 'phantom', 'healer'] },
-  { name: '熔核深空', until: 900, bg: '#1a0f14', grid: 'rgba(255,203,107,.06)', nebula: '#4a1d24', enemies: ['brute', 'splitter', 'bomber', 'phantom', 'healer', 'summoner', 'lancer'] },
-  { name: '终焉星环', until: Infinity, bg: '#0d0a1f', grid: 'rgba(167,139,250,.07)', nebula: '#2c1c58', enemies: ['splitter', 'bomber', 'phantom', 'healer', 'summoner', 'lancer', 'spitter'] },
+  { name: '霜蚀回廊', until: 660, bg: '#081820', grid: 'rgba(110,231,255,.06)', nebula: '#103b48', enemies: ['skitter', 'brute', 'splitter', 'bomber', 'phantom', 'healer', 'wisp'] },
+  { name: '熔核深空', until: 900, bg: '#1a0f14', grid: 'rgba(255,203,107,.06)', nebula: '#4a1d24', enemies: ['brute', 'splitter', 'bomber', 'phantom', 'healer', 'summoner', 'lancer', 'warden'] },
+  { name: '终焉星环', until: Infinity, bg: '#0d0a1f', grid: 'rgba(167,139,250,.07)', nebula: '#2c1c58', enemies: ['splitter', 'bomber', 'phantom', 'healer', 'summoner', 'lancer', 'spitter', 'wisp', 'warden'] },
 ];
 
 export const EVENTS = [
@@ -163,6 +178,8 @@ export const EVENTS = [
   { id: 'meteor', name: '陨石雨', desc: '天降陨石轰击战场，小心脚下', duration: 14 },
   { id: 'gold', name: '星尘喷流', desc: '击杀星尘掉落 +60%，持续 25 秒', duration: 25 },
   { id: 'frenzy', name: '过载共振', desc: '全武器射速 +35%，持续 20 秒', duration: 20 },
+  { id: 'gravity', name: '重力异常', desc: '异体移速 -30%，拾取范围 ×1.8，持续 20 秒', duration: 20 },
+  { id: 'eclipse', name: '星蚀降临', desc: '星尘掉落 ×2，但异体更狂暴，持续 18 秒', duration: 18 },
 ];
 
 export const TALENTS = [
@@ -174,6 +191,9 @@ export const TALENTS = [
   { id: 'recovery', name: '纳米修复', icon: '✚', max: 4, costs: [60, 130, 240, 400], desc: '每秒生命回复 +0.25 / 级' },
   { id: 'starting', name: '备用模块', icon: '✧', max: 2, costs: [120, 320], desc: '开局额外获得 1 次重抽机会 / 级' },
   { id: 'shield', name: '相位预充', icon: '◈', max: 2, costs: [150, 400], desc: '开局自带 +1 点护盾 / 级' },
+  { id: 'energy', name: '星能电容', icon: '☄', max: 4, costs: [65, 140, 250, 420], desc: '开局星能 +12% / 级' },
+  { id: 'crit', name: '瞄准校准', icon: '✧', max: 4, costs: [80, 170, 300, 500], desc: '暴击率 +2% / 级' },
+  { id: 'haste', name: '超频起手', icon: '»', max: 3, costs: [75, 180, 360], desc: '全武器冷却 -4% / 级' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -201,6 +221,13 @@ export const ACHIEVEMENTS = [
   { id: 'talentmax', name: '天赋圆满', desc: '任意天赋升至满级', icon: '✧' },
   { id: 'nohit3', name: '毫发无伤', desc: '单局前 3 分钟未受伤害', icon: '⛨' },
   { id: 'allchar', name: '全员集结', desc: '使用全部 4 名拾荒者各完成一局', icon: '⚑' },
+  { id: 'combo100', name: '百链共鸣', desc: '达成 100 连击', icon: '⌁' },
+  { id: 'ult5', name: '星能风暴', desc: '单局释放 5 次星能大招', icon: '☄' },
+  { id: 'synergy3', name: '三重协奏', desc: '单局同时激活 3 组武器连携', icon: '❅' },
+  { id: 'bossAll', name: '星王终结者', desc: '单局击败 4 位星王', icon: '♛' },
+  { id: 'contractAll', name: '契约圆满', desc: '单局完成全部 3 项回响契约', icon: '❖' },
+  { id: 'endless15', name: '不灭星潮', desc: '无尽模式存活 15 分钟', icon: '∞' },
+  { id: 'merchant', name: '星环常客', desc: '在星环商船完成 1 次交易', icon: '⚖' },
 ];
 
 export const MODE_NAMES = { main: '远征模式', endless: '无尽星潮', daily: '每日回响' };
@@ -223,6 +250,12 @@ export const SYNERGIES = [
     desc: '哨戒炮交替发射追踪导弹，命中范围爆炸' },
   { id: 'whiteout', name: '绝对霜爆', icon: '❄', a: 'frost', b: 'shock',
     desc: '震荡力场冻结范围内全部异体' },
+  { id: 'ionstorm', name: '离子风暴', icon: '⟿', a: 'rail', b: 'arc',
+    desc: '磁轨电离轨迹上有几率引发连锁雷击' },
+  { id: 'gravitywell', name: '引力绞杀', icon: '◉', a: 'singularity', b: 'orbit',
+    desc: '奇点牵引翻倍，环绕光刃对奇点内异体造成双倍伤害' },
+  { id: 'phoenix', name: '余烬新生', icon: '☀', a: 'flame', b: 'shock',
+    desc: '灼烧致死的敌人会爆出治疗星尘，回复生命与星能' },
 ];
 export const SYNERGY_MAP = Object.fromEntries(SYNERGIES.map(s => [s.id, s]));
 
@@ -234,6 +267,9 @@ export const BOONS = [
   { id: 'arsenal', name: '残骸重构', icon: '✧', desc: '立刻获得一次免费升阶，重抽次数 +2' },
   { id: 'phaseveil', name: '相位膜', icon: '◈', desc: '护盾上限 +3 且立即充满，恢复周期缩短至 6 秒' },
   { id: 'execute', name: '终焉标定', icon: '✦', desc: '暴击率 +15%，对生命低于 30% 的敌人伤害 +60%' },
+  { id: 'singularitycore', name: '奇点核心', icon: '◉', desc: '全武器范围 +25%，奇点与雷云冷却 -30%' },
+  { id: 'solarflare', name: '恒星耀斑', icon: '☀', desc: '每 10 秒自动引爆一次全屏星爆冲击' },
+  { id: 'soulbound', name: '灵魂绑定', icon: '♥', desc: '最大生命 +25%，每次击杀回复 0.4 生命' },
 ];
 export const BOON_MAP = Object.fromEntries(BOONS.map(b => [b.id, b]));
 
@@ -277,6 +313,21 @@ export const CONTRACTS = [
   { id: 'synergy1', name: '双刃合鸣', icon: '❅', desc: '激活 1 组武器连携', track: 'synergies', goal: 1, reward: { dust: 100, reroll: 1 } },
   { id: 'boss1', name: '星王猎手', icon: '♛', desc: '击败 1 位星王', track: 'bosses', goal: 1, reward: { dust: 120, heal: 40 } },
   { id: 'nohit2', name: '静默航行', icon: '⛨', desc: '连续 120 秒未受伤害', track: 'noHitStreak', goal: 120, reward: { dust: 80, energy: 100 } },
+  { id: 'ult3', name: '星能释放', icon: '☄', desc: '释放 3 次星能大招', track: 'ults', goal: 3, reward: { dust: 70, heal: 20 } },
+  { id: 'fever2', name: '狂热共振', icon: '⌁', desc: '触发 2 次回响狂热', track: 'fevers', goal: 2, reward: { dust: 60, energy: 60 } },
+  { id: 'boon1', name: '星环授勋', icon: '♛', desc: '获得 1 道星环祝福', track: 'boons', goal: 1, reward: { dust: 90, reroll: 1 } },
+  { id: 'synergy2', name: '双协奏鸣', icon: '❅', desc: '同时激活 2 组武器连携', track: 'synergies', goal: 2, reward: { dust: 110, heal: 25 } },
+];
+export const VERSION = '1.3.0';
+
+// 星环商船：每 150 秒空投信标，拾取后以本局星尘交易
+export const SHIP_OFFERS = [
+  { id: 'buy_relic_rare', name: '稀有遗物箱', icon: '⚙', cost: 45, desc: '随机获得一件尚未持有的稀有遗物' },
+  { id: 'buy_relic_epic', name: '史诗遗物箱', icon: '✹', cost: 85, desc: '随机获得一件尚未持有的史诗或传说遗物' },
+  { id: 'buy_weapon', name: '武器改装', icon: '⇶', cost: 60, desc: '随机一把已持有武器立即升阶 1 级' },
+  { id: 'buy_heal', name: '纳米修复包', icon: '♥', cost: 35, desc: '生命回满，护盾充满' },
+  { id: 'buy_reroll', name: '重抽芯片 ×2', icon: '↻', cost: 30, desc: '额外获得 2 次升级重抽并充满星能' },
+  { id: 'buy_evolve', name: '进化催化剂', icon: '✴', cost: 120, desc: '立刻补足进化材料并使一把满级武器进化' },
 ];
 
 // 星域档案：进入新星域时解锁并播报

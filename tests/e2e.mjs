@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { VERSION } from '../js/data.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe']
@@ -105,10 +106,13 @@ try {
   await check('标题页渲染与版本号', async () => {
     const v = await evalJS(`({ title: document.title, ver: window.Starfall?.version, active: document.querySelector('.screen.active')?.id, modes: document.querySelectorAll('.mode-list .btn').length, navs: document.querySelectorAll('.nav-tile').length })`);
     assert.equal(v.title, '星陨回响 · Starfall Echo');
-    assert.equal(v.ver, '1.0.0');
+    assert.equal(v.ver, VERSION);
     assert.equal(v.active, 'screen-title');
     assert.equal(v.modes, 3);
     assert.equal(v.navs, 6);
+    const dom = await evalJS(`({ tutorialParent: document.getElementById('overlay-tutorial').parentElement.id, resultParent: document.getElementById('overlay-result').parentElement.id })`);
+    assert.notEqual(dom.tutorialParent, 'overlay-result', '新手引导浮层不得嵌套在结算浮层内');
+    assert.equal(dom.tutorialParent, dom.resultParent);
     return true;
   });
 
@@ -164,7 +168,7 @@ try {
   });
 
   await check('升级三选一弹层与选择生效', async () => {
-    const r = await evalJS(`(() => { const e=Starfall.engine; e._gainXp(500); e.step(1/60, {}); Starfall.consumeEvents(); return { state:e.state, visible:!document.getElementById('overlay-levelup').classList.contains('hidden'), cards:document.querySelectorAll('.up-card').length }; })()`);
+    const r = await evalJS(`(() => { const e=Starfall.engine; e._gainXp(500); e.step(1/60, {}); Starfall.consumeEvents(); e.pendingLevels = 1; return { state:e.state, visible:!document.getElementById('overlay-levelup').classList.contains('hidden'), cards:document.querySelectorAll('.up-card').length }; })()`);
     assert.equal(r.state, 'levelup');
     assert.equal(r.visible, true);
     assert.equal(r.cards, 3);
@@ -182,7 +186,7 @@ try {
       Starfall.stepManual(2, {}); // 清空可能残留的连续升级弹层
       e.pendingLevels = 0; e.choices = []; e.state = 'playing';
       Starfall.ui.showOverlay('overlay-levelup', false);
-      e.player.invuln = 30;
+      e.player.invuln = 30; Starfall.input.setEnabled(true);
       const before = e.stats.dodges;
       document.getElementById('btn-dodge').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:9}));
       Starfall.stepManual(0.05, {x:1,y:0});
@@ -336,6 +340,19 @@ try {
     return true;
   });
 
+  await check('观测者 v2 预设、策略档位与平滑度', async () => {
+    await evalJS(`document.querySelector('.obs-preset[data-preset="cinematic"]').click()`);
+    const r = await evalJS(`(() => { const o=Starfall.observer; return { freeze:o.flags.timeFreeze, smooth:o.flags.smoothness, god:o.flags.god, status:document.getElementById('observer-status').textContent }; })()`);
+    assert.equal(r.freeze, true);
+    assert.equal(r.smooth, 4);
+    assert.equal(r.god, true);
+    await evalJS(`document.querySelector('.obs-pills[data-obs-group="aiProfile"] button[data-val="harvest"]').click()`);
+    assert.equal(await evalJS(`Starfall.observer.flags.aiProfile`), 'harvest');
+    await evalJS(`document.querySelector('.obs-preset[data-preset="reset"]').click()`);
+    assert.equal(await evalJS(`Starfall.observer.flags.timeFreeze`), false);
+    return true;
+  });
+
   await check('辅助局与正常存档严格隔离', async () => {
     const before = await evalJS(`({ dust: Starfall.store.get().dust, runs: Starfall.store.get().stats.runs, lb: Starfall.store.get().leaderboard.main.length, ach: Starfall.store.get().achievements.length })`);
     await evalJS(`Starfall.observer.setFlag('god', false); Starfall.engine.player.hp = 0; Starfall.stepManual(0.05, {})`);
@@ -346,6 +363,50 @@ try {
     // 关闭协议，恢复正常入口
     await evalJS(`Starfall.observer.disable(); Starfall.go('title')`);
     assert.equal(await evalJS(`Starfall.observer.unlocked`), false);
+    return true;
+  });
+
+  await check('星环商船浮层与交易', async () => {
+    await evalJS(`Starfall.startRun('main','ranger')`);
+    await sleep(80);
+    const r = await evalJS(`(() => {
+      const e = Starfall.engine;
+      e.stats.dust = 300;
+      e.openShop();
+      Starfall.consumeEvents();
+      return { state:e.state, visible:!document.getElementById('overlay-shop').classList.contains('hidden'), cards:document.querySelectorAll('#shop-cards [data-buy]').length, dust:document.getElementById('shop-dust').textContent };
+    })()`);
+    assert.equal(r.state, 'shop');
+    assert.equal(r.visible, true);
+    assert.equal(r.cards, 3);
+    assert.equal(r.dust, '300');
+    const buy = await evalJS(`(() => {
+      const e = Starfall.engine, before = e.stats.dust;
+      document.querySelector('#shop-cards [data-buy]').click();
+      return { state:e.state, spent:before - e.stats.dust, bought:e.shopBought, hidden:document.getElementById('overlay-shop').classList.contains('hidden') };
+    })()`);
+    assert.equal(buy.state, 'playing');
+    assert.ok(buy.spent > 0);
+    assert.equal(buy.bought, 1);
+    assert.equal(buy.hidden, true);
+    return true;
+  });
+
+  await check('暂停快捷设置不丢弃本局', async () => {
+    const r = await evalJS(`(() => {
+      document.getElementById('btn-pause').click();
+      document.getElementById('btn-pause-settings').click();
+      const visible = !document.getElementById('pause-quick-settings').classList.contains('hidden');
+      document.querySelector('#pq-speed button[data-v="2"]').click();
+      document.getElementById('pq-vibrate').click();
+      return { visible, hasEngine: !!Starfall.engine, speed: document.getElementById('btn-speed').textContent, screen: document.querySelector('.screen.active').id };
+    })()`);
+    assert.equal(r.visible, true);
+    assert.equal(r.hasEngine, true);
+    assert.equal(r.speed, '2×');
+    assert.equal(r.screen, 'screen-game');
+    await evalJS(`document.getElementById('btn-resume').click()`);
+    assert.equal(await evalJS(`document.getElementById('overlay-pause').classList.contains('hidden')`), true);
     return true;
   });
 
