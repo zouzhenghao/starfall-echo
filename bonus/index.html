@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#05060c">
+  <title>回响审判：躲避球 · 星陨回响附加版</title>
+  <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="app">
+  <!-- ============ 标题 ============ -->
+  <section id="screen-title" class="screen active">
+    <div class="top-line">
+      <a class="back-link" href="../index.html">‹ 返回星陨回响</a>
+      <span class="badge-bonus">附加版 · BONUS</span>
+    </div>
+    <div class="title-wrap">
+      <div class="pixel-heart" aria-hidden="true">♥</div>
+      <h1 class="game-title">回响审判</h1>
+      <p class="game-sub">DODGEBALL <span>·</span> 躲避球</p>
+      <p class="title-blurb">* 一颗心，一个方框，漫天投来的星。<br>* 躲过每一颗球，直到审判结束。</p>
+
+      <div class="diff-block">
+        <div class="block-label">选择难度</div>
+        <div id="diff-list" class="diff-list"></div>
+        <p id="diff-desc" class="diff-desc"></p>
+      </div>
+
+      <button id="btn-start" class="btn btn-main">♥ 开始躲避 ›</button>
+      <button id="btn-endless" class="btn btn-ghost">∞ 无尽回响</button>
+
+      <div id="title-records" class="records"></div>
+      <p id="secret-hint" class="secret-hint">* 有人在这里按过 ↑↑↓↓←→←→BA……</p>
+      <div id="title-footer" class="title-footer">星陨回响附加版 v1.0.0 · 纯静态离线可玩</div>
+    </div>
+  </section>
+
+  <!-- ============ 战斗 ============ -->
+  <section id="screen-battle" class="screen">
+    <div class="battle-wrap">
+      <div class="battle-top">
+        <button id="btn-battle-back" class="icon-btn" title="返回标题">‹</button>
+        <div class="boss-info">
+          <div class="boss-name-row"><span id="boss-name">星尘信使 · 璃</span><span id="round-tag">回合 0</span></div>
+          <div class="boss-bar"><div id="boss-bar-fill"></div></div>
+        </div>
+        <button id="btn-observer" class="icon-btn obs-entry hidden" title="观测者协议">◈</button>
+      </div>
+
+      <div class="meta-line">
+        <span id="diff-tag" class="chip">标准</span>
+        <span id="score-tag" class="chip">分数 0</span>
+        <span id="assist-tag" class="chip chip-assist hidden">辅助局</span>
+        <span id="soul-tag" class="chip chip-soul">♥ 红心 · 自由移动</span>
+      </div>
+
+      <!-- Undertale 风格对话框 -->
+      <div id="dialogue-box" class="dialogue-box">
+        <pre id="boss-portrait" class="boss-portrait"></pre>
+        <div class="dialogue-body">
+          <div id="dialogue-speaker" class="dialogue-speaker">* 星尘信使 · 璃</div>
+          <p id="dialogue-text" class="dialogue-text"></p>
+        </div>
+      </div>
+
+      <!-- 战斗框 -->
+      <div class="arena-shell" id="arena-shell">
+        <canvas id="arena-canvas"></canvas>
+        <div id="telemetry-panel" class="telemetry hidden"></div>
+        <div id="auto-choice-badge" class="auto-choice-badge hidden">✦ AI 自动选择</div>
+      </div>
+
+      <!-- HP 与侵蚀 -->
+      <div class="hp-line">
+        <span class="hp-label">HP</span>
+        <div class="hp-bar"><div id="hp-fill"></div></div>
+        <span id="hp-text" class="hp-text">20 / 20</span>
+        <span id="kr-text" class="kr-text hidden">侵蚀 0</span>
+      </div>
+
+      <!-- 命令菜单 -->
+      <div id="command-box" class="command-box">
+        <div class="command-head"><span id="command-title">选择这一回合的做法</span><span id="command-hint" class="command-hint">方向键 / 点击 · Enter 确认</span></div>
+        <div id="command-list" class="command-list"></div>
+      </div>
+
+      <!-- 触控操作 -->
+      <div class="touch-bar">
+        <div class="dpad" id="dpad">
+          <button class="dpad-btn" data-dir="up">▲</button>
+          <button class="dpad-btn" data-dir="left">◀</button>
+          <button class="dpad-btn" data-dir="down">▼</button>
+          <button class="dpad-btn" data-dir="right">▶</button>
+        </div>
+        <div class="touch-actions">
+          <button id="btn-counter" class="act-btn">⚡ 反击</button>
+          <button id="btn-guard" class="act-btn">◈ 格挡</button>
+          <button id="btn-skip" class="act-btn">› 快进</button>
+        </div>
+      </div>
+      <div id="battle-tip" class="battle-tip">在方框内拖动也能直接移动心形</div>
+    </div>
+  </section>
+
+  <!-- ============ 结算 ============ -->
+  <section id="screen-result" class="screen">
+    <div class="result-wrap">
+      <div id="result-icon" class="result-icon">♥</div>
+      <h2 id="result-title">审判结束</h2>
+      <p id="result-sub" class="result-sub"></p>
+      <div id="result-stats" class="result-stats"></div>
+      <div id="result-ach" class="result-ach"></div>
+      <div class="result-btns">
+        <button id="btn-retry" class="btn btn-main">↻ 再来一局</button>
+        <button id="btn-result-title" class="btn btn-ghost">返回标题</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 隐藏外挂面板：观测者协议 · 审判篇 ============ -->
+  <div id="overlay-observer" class="overlay hidden">
+    <div class="observer-panel">
+      <div class="observer-head">
+        <span class="observer-kicker">CLASSIFIED // OBSERVER PROTOCOL · JUDGEMENT</span>
+        <h2>◈ 观测者协议 · 审判篇</h2>
+        <p>改写审判规则。启用任何能力后本局将标记为「辅助」，不计入排行与成就。</p>
+      </div>
+
+      <div class="observer-section">
+        <button id="obs-main-auto" class="obs-hero" data-obs="autoPilot">
+          <span class="hero-ico">✦</span>
+          <span class="hero-txt"><strong>自动躲避 AI</strong><small>逐帧轨迹仿真 · 自动选命令 · 自动快进对话</small></span>
+          <em>OFF</em>
+        </button>
+      </div>
+
+      <div class="observer-section">
+        <div class="observer-label">一键预设</div>
+        <div class="obs-preset-row">
+          <button class="obs-preset" data-preset="sightseeing">♥ 轻松观光</button>
+          <button class="obs-preset" data-preset="practice">◈ 背板练习</button>
+          <button class="obs-preset" data-preset="stress">⚡ 极限压测</button>
+          <button class="obs-preset" data-preset="reset">↺ 全部关闭</button>
+        </div>
+      </div>
+
+      <details id="obs-advanced" class="obs-advanced">
+        <summary>更多功能 · 能力 / 可视化 / 战场指令</summary>
+        <div class="observer-section">
+          <div class="observer-label">辅助能力</div>
+          <div class="observer-grid">
+            <button class="obs-toggle" data-obs="god">⛨ 无敌心形 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="smallHit">✧ 判定缩小 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="autoGuard">◇ 自动格挡 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="infCounter">⚡ 无限反击 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="rapidCounter">↯ 极速反击 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="freezeBullets">⌛ 弹幕冻结 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="autoDialogue">› 自动对话 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="autoCommand">✦ 自动选命令 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="pathViz">▤ 预测轨迹 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="safeViz">◎ 危险热区 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="telemetry">▦ 遥测叠层 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="noClip">⇢ 穿墙移动 <em>OFF</em></button>
+          </div>
+        </div>
+        <div class="observer-section">
+          <div class="observer-label">AI 调校</div>
+          <div class="observer-row"><span>战术风格</span>
+            <div class="obs-pills" data-obs-group="aiProfile">
+              <button data-val="cautious">稳健</button><button data-val="balanced" class="active">均衡</button>
+              <button data-val="aggressive">激进</button><button data-val="harvest">反击</button>
+            </div>
+          </div>
+          <div class="observer-row"><span>走位平滑</span>
+            <div class="obs-pills" data-obs-group="smoothness">
+              <button data-val="0">灵敏</button><button data-val="1">均衡</button>
+              <button data-val="2" class="active">柔和</button><button data-val="3">丝滑</button>
+            </div>
+          </div>
+          <div class="observer-row"><span>时间流速</span>
+            <div class="obs-pills" data-obs-group="timeScale">
+              <button data-val="0.5">0.5×</button><button data-val="1" class="active">1×</button><button data-val="2">2×</button>
+            </div>
+          </div>
+        </div>
+        <div class="observer-section">
+          <div class="observer-label">战场指令</div>
+          <div class="observer-grid">
+            <button class="obs-action" data-action="clearBullets">☄ 清空弹幕</button>
+            <button class="obs-action" data-action="heal">♥ 生命回满</button>
+            <button class="obs-action" data-action="nextBoss">♛ 耐力归零</button>
+            <button class="obs-action" data-action="summonRain">⚠ 召唤狂澜</button>
+            <button class="obs-action" data-action="switchSoul">◈ 切换心形</button>
+            <button class="obs-action" data-action="slowOnce">⌛ 慢放切换</button>
+          </div>
+        </div>
+      </details>
+
+      <div class="observer-foot">
+        <span id="observer-status">协议待命</span>
+        <button id="btn-observer-close" class="btn btn-ghost">返回战斗</button>
+        <button id="btn-observer-disable" class="btn btn-ghost btn-danger">关闭协议</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+</div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

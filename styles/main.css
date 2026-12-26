@@ -124,6 +124,11 @@ b { font-weight: 700; }
 .btn-ghost { background: rgba(19, 29, 56, .72); color: var(--text); }
 .btn-ghost:hover { background: rgba(32, 46, 84, .86); border-color: rgba(126, 168, 255, .38); }
 .btn-wide { width: 100%; justify-content: center; }
+.bonus-entry { width: 100%; text-decoration: none; border-color: rgba(255, 95, 109, .4);
+  background: linear-gradient(110deg, rgba(255,67,89,.16), rgba(124,231,255,.08)); }
+.bonus-entry .btn-ico { color: #ff6b7c; }
+.bonus-entry strong { color: #ffd7dd; }
+.bonus-entry:hover { border-color: rgba(255, 95, 109, .8); box-shadow: 0 0 22px rgba(255,67,89,.18); }
 .btn-danger { color: #ff9eb1; border-color: rgba(255, 107, 138, .28); }
 .btn-ico { font-size: 22px; width: 30px; text-align: center; flex: none; }
 .btn-primary .btn-ico { color: #07152b; }
