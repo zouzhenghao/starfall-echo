@@ -1,0 +1,13 @@
+{
+  "name": "星陨回响 Starfall Echo",
+  "short_name": "星陨回响",
+  "description": "手机优先的肉鸽弹幕生存游戏 · 2026 收官版",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070b18",
+  "theme_color": "#070b18",
+  "icons": [
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

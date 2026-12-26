@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#070b18">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="星陨回响 Starfall Echo —— 手机优先的肉鸽弹幕生存游戏，4 名拾荒者、12 种武器共鸣、16 种遗物、6 大星域、每日挑战与无尽模式，纯静态打开即玩。">
+  <title>星陨回响 · Starfall Echo</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+<div id="app">
+  <!-- ============ 标题页 ============ -->
+  <section id="screen-title" class="screen active">
+    <div class="starfield" aria-hidden="true"></div>
+    <div class="title-wrap">
+      <div class="title-badge">2026 · 收官之作</div>
+      <div class="title-logo">
+        <span class="logo-ring"></span>
+        <h1>星陨回响</h1>
+        <p class="logo-en">STARFALL ECHO</p>
+      </div>
+      <p class="title-sub">在崩塌的星环里活下去，把每一次坠落谱成回响</p>
+      <div class="title-stats">
+        <div class="stat-chip"><span class="chip-ico">✦</span><span>星尘 <b id="title-dust">0</b></span></div>
+        <div class="stat-chip"><span class="chip-ico">⌁</span><span>最高 <b id="title-best">0</b></span></div>
+      </div>
+      <div class="mode-list">
+        <button id="btn-mode-main" class="btn btn-primary btn-lg">
+          <span class="btn-ico">◈</span>
+          <span class="btn-text"><strong>远征模式</strong><small>15 分钟 · 三阶段星王 · 完整剧情</small></span>
+          <span class="btn-arrow">›</span>
+        </button>
+        <button id="btn-mode-endless" class="btn btn-ghost btn-lg">
+          <span class="btn-ico">∞</span>
+          <span class="btn-text"><strong>无尽星潮</strong><small>强度无限递增 · 冲击最高纪录</small></span>
+          <span class="btn-arrow">›</span>
+        </button>
+        <button id="btn-mode-daily" class="btn btn-ghost btn-lg">
+          <span class="btn-ico">☼</span>
+          <span class="btn-text"><strong>每日回响</strong><small>今日固定种子 · 全员同一局</small></span>
+          <span class="btn-arrow">›</span>
+        </button>
+      </div>
+      <div class="nav-grid">
+        <button class="nav-tile" data-nav="char"><i>⚑</i><span>角色</span></button>
+        <button class="nav-tile" data-nav="talents"><i>✧</i><span>天赋</span></button>
+        <button class="nav-tile" data-nav="codex"><i>▤</i><span>图鉴</span></button>
+        <button class="nav-tile" data-nav="achievements"><i>❖</i><span>成就</span></button>
+        <button class="nav-tile" data-nav="leaderboard"><i>♛</i><span>排行</span></button>
+        <button class="nav-tile" data-nav="settings"><i>⚙</i><span>设置</span></button>
+      </div>
+      <p class="title-foot">纯静态 · 离线可玩 · 自动存档于本机</p>
+    </div>
+  </section>
+
+  <!-- ============ 角色选择 ============ -->
+  <section id="screen-char" class="screen">
+    <header class="topbar"><button class="icon-btn" data-back="title">‹</button><h2>选择拾荒者</h2><div class="topbar-spacer"></div></header>
+    <div class="scroll-body">
+      <p class="hint-line">不同拾荒者拥有专属初始武器、属性倾向与被动特性</p>
+      <div id="char-list" class="char-list"></div>
+      <div class="char-start-bar">
+        <div id="char-mode-label" class="char-mode-label">远征模式</div>
+        <button id="btn-start-run" class="btn btn-primary btn-wide">启程出发 ›</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 游戏画面 ============ -->
+  <section id="screen-game" class="screen">
+    <div class="game-stage" id="game-stage">
+      <canvas id="game-canvas"></canvas>
+
+      <div class="hud" id="hud">
+        <div class="hud-top">
+          <div class="hud-left">
+            <div class="hud-hp-wrap">
+              <div class="hud-hp-bar"><div id="hud-hp-fill" class="hud-hp-fill"></div></div>
+              <span id="hud-hp-text" class="hud-hp-text">100/100</span>
+            </div>
+            <div class="hud-xp-bar"><div id="hud-xp-fill" class="hud-xp-fill"></div></div>
+            <div class="hud-badges">
+              <span id="hud-level" class="hud-badge">Lv.1</span>
+              <span id="hud-kills" class="hud-badge">☠ 0</span>
+              <span id="hud-dust" class="hud-badge">✦ 0</span>
+            </div>
+          </div>
+          <div class="hud-right">
+            <div id="hud-timer" class="hud-timer">00:00</div>
+            <div id="hud-phase" class="hud-phase">坠星平原</div>
+            <div class="hud-ctrl">
+              <button id="btn-speed" class="mini-btn" title="切换倍速">1×</button>
+              <button id="btn-mute" class="mini-btn" title="静音">♪</button>
+              <button id="btn-pause" class="mini-btn" title="暂停">Ⅱ</button>
+            </div>
+          </div>
+        </div>
+        <div id="hud-boss" class="hud-boss hidden">
+          <div class="boss-name"><span id="hud-boss-name">星王</span><span id="hud-boss-hp-text"></span></div>
+          <div class="boss-bar"><div id="hud-boss-fill"></div></div>
+        </div>
+        <div id="hud-event" class="hud-event hidden"></div>
+        <div id="hud-combo" class="hud-combo hidden"></div>
+        <div id="hud-build" class="hud-build"></div>
+        <div id="hud-weapon-ready" class="hud-weapon-ready hidden"></div>
+      </div>
+
+      <div id="joystick-zone" class="joystick-zone">
+        <div id="joystick-base" class="joystick-base hidden"><div id="joystick-knob" class="joystick-knob"></div></div>
+        <button id="btn-dodge" class="dodge-btn" aria-label="闪避">↯<small id="dodge-cd"></small></button>
+      </div>
+    </div>
+
+    <!-- 升级三选一 -->
+    <div id="overlay-levelup" class="overlay hidden">
+      <div class="levelup-panel">
+        <div class="levelup-head">
+          <span class="levelup-tag">LV UP</span>
+          <h2>共鸣升阶</h2>
+          <p>选择一项强化，让回响更响亮</p>
+        </div>
+        <div id="upgrade-cards" class="upgrade-cards"></div>
+        <button id="btn-reroll" class="btn btn-ghost btn-reroll">↻ 重抽 <small id="reroll-info"></small></button>
+      </div>
+    </div>
+
+    <!-- 暂停 -->
+    <div id="overlay-pause" class="overlay hidden">
+      <div class="modal">
+        <h2>暂 停</h2>
+        <p class="modal-sub" id="pause-info"></p>
+        <div class="modal-actions">
+          <button id="btn-resume" class="btn btn-primary btn-wide">继续战斗</button>
+          <button id="btn-pause-settings" class="btn btn-ghost btn-wide">设置</button>
+          <button id="btn-quit" class="btn btn-ghost btn-wide">放弃本局并返回</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 结算 -->
+    <div id="overlay-result" class="overlay hidden">
+      <div class="modal result-modal">
+        <div id="result-badge" class="result-badge">✦</div>
+        <h2 id="result-title">回响终止</h2>
+        <p id="result-sub" class="modal-sub"></p>
+        <div id="result-stats" class="result-stats"></div>
+        <div id="result-records" class="result-records"></div>
+        <div class="modal-actions">
+          <button id="btn-retry" class="btn btn-primary btn-wide">再来一局</button>
+          <button id="btn-result-home" class="btn btn-ghost btn-wide">返回主界面</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 天赋 ============ -->
+  <section id="screen-talents" class="screen">
+    <header class="topbar"><button class="icon-btn" data-back="title">‹</button><h2>星尘天赋</h2><div class="topbar-dust">✦ <b id="talents-dust">0</b></div></header>
+    <div class="scroll-body">
+      <p class="hint-line">永久强化，对所有模式生效。重置天赋将全额返还星尘。</p>
+      <div id="talent-list" class="card-list"></div>
+      <button id="btn-reset-talents" class="btn btn-ghost btn-wide btn-danger">↺ 重置全部天赋（全额返还）</button>
+    </div>
+  </section>
+
+  <!-- ============ 图鉴 ============ -->
+  <section id="screen-codex" class="screen">
+    <header class="topbar"><button class="icon-btn" data-back="title">‹</button><h2>星环图鉴</h2><div class="topbar-spacer"></div></header>
+    <div class="tabs" id="codex-tabs">
+      <button class="tab active" data-tab="weapon">武器</button>
+      <button class="tab" data-tab="relic">遗物</button>
+      <button class="tab" data-tab="enemy">异体</button>
+      <button class="tab" data-tab="boss">星王</button>
+    </div>
+    <div class="scroll-body"><div id="codex-list" class="card-list"></div></div>
+  </section>
+
+  <!-- ============ 成就 ============ -->
+  <section id="screen-achievements" class="screen">
+    <header class="topbar"><button class="icon-btn" data-back="title">‹</button><h2>回响成就</h2><div id="ach-progress" class="topbar-dust">0/0</div></header>
+    <div class="scroll-body"><div id="ach-list" class="card-list"></div></div>
+  </section>
+
+  <!-- ============ 排行榜 ============ -->
+  <section id="screen-leaderboard" class="screen">
+    <header class="topbar"><button class="icon-btn" data-back="title">‹</button><h2>本地战绩榜</h2><div class="topbar-spacer"></div></header>
+    <div class="tabs" id="lb-tabs">
+      <button class="tab active" data-tab="main">远征</button>
+      <button class="tab" data-tab="endless">无尽</button>
+      <button class="tab" data-tab="daily">每日</button>
+    </div>
+    <div class="scroll-body"><div id="lb-list" class="lb-list"></div></div>
+  </section>
+
+  <!-- ============ 设置 ============ -->
+  <section id="screen-settings" class="screen">
+    <header class="topbar"><button class="icon-btn" data-back="title">‹</button><h2>设置</h2><div class="topbar-spacer"></div></header>
+    <div class="scroll-body">
+      <div class="settings-group">
+        <label class="setting-row"><span>音效音量<b id="val-sfx">70%</b></span><input id="set-sfx" type="range" min="0" max="100" step="5"></label>
+        <label class="setting-row"><span>氛围音乐<b id="val-bgm">45%</b></span><input id="set-bgm" type="range" min="0" max="100" step="5"></label>
+        <label class="setting-row"><span>屏幕震动<b id="val-shake">开</b></span><input id="set-shake" type="checkbox"></label>
+        <label class="setting-row"><span>伤害数字<b id="val-dmg">开</b></span><input id="set-dmg" type="checkbox"></label>
+        <label class="setting-row"><span>粒子特效<b id="val-particles">标准</b></span><select id="set-particles"><option value="low">精简</option><option value="normal">标准</option><option value="high">华丽</option></select></label>
+        <label class="setting-row"><span>性能模式<b id="val-lowperf">自动</b></span><select id="set-lowperf"><option value="auto">自动</option><option value="on">省电优先</option><option value="off">画质优先</option></select></label>
+        <label class="setting-row"><span>默认倍速<b id="val-speed">1×</b></span><select id="set-speed"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+      </div>
+      <div class="settings-group">
+        <button id="btn-export-save" class="btn btn-ghost btn-wide">⤓ 导出存档（JSON）</button>
+        <button id="btn-import-save" class="btn btn-ghost btn-wide">⤒ 导入存档</button>
+        <button id="btn-clear-save" class="btn btn-ghost btn-wide btn-danger">✕ 清空全部本地数据</button>
+      </div>
+      <p class="version-line">星陨回响 v1.0.0 · 2026 收官版 · 无外部依赖</p>
+    </div>
+  </section>
+
+  <!-- 全局提示 -->
+  <div id="toast" class="toast hidden"></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

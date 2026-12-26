@@ -1,0 +1,217 @@
+// 端到端浏览器验收（Node 22 内置 WebSocket + CDP，无第三方依赖）
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe']
+  .find(p => fs.existsSync(p));
+if (!CHROME) { console.error('Chrome not found'); process.exit(1); }
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const server = http.createServer((req, res) => {
+  const u = decodeURIComponent(req.url.split('?')[0]);
+  const rel = u === '/' ? 'index.html' : u.replace(/^\/+/, '');
+  const file = path.join(ROOT, rel);
+  if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.writeHead(404); res.end('not found'); return;
+  }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+  fs.createReadStream(file).pipe(res);
+});
+
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const port = server.address().port;
+const baseUrl = `http://127.0.0.1:${port}/`;
+const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'starfall-e2e-'));
+const dbgPort = 9300 + Math.floor(Math.random() * 500);
+const chrome = spawn(CHROME, [
+  '--headless=new', '--no-sandbox', '--disable-gpu', '--mute-audio',
+  `--remote-debugging-port=${dbgPort}`, `--user-data-dir=${userDir}`,
+  '--window-size=390,844', 'about:blank',
+], { stdio: 'ignore' });
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+async function fetchJSON(url) {
+  for (let i = 0; i < 60; i++) {
+    try { const r = await fetch(url); if (r.ok) return await r.json(); } catch { /* wait */ }
+    await sleep(100);
+  }
+  throw new Error('CDP endpoint timeout');
+}
+
+let ws, msgId = 0;
+const pending = new Map();
+const consoleErrors = [];
+function send(method, params = {}) {
+  const id = ++msgId;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+async function evalJS(expression) {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(`JS exception: ${r.exceptionDetails.text} ${r.exceptionDetails.exception?.description || ''}`);
+  return r.result.value;
+}
+
+let passed = 0;
+async function check(name, fn) {
+  try { const v = await fn(); assert.ok(v !== false, 'assertion failed'); passed++; console.log(`  ✓ ${name}`); }
+  catch (e) { console.error(`  ✗ ${name}\n    ${e.message}`); process.exitCode = 1; }
+}
+
+try {
+  const targets = await fetchJSON(`http://127.0.0.1:${dbgPort}/json/list`);
+  const target = targets.find(t => t.type === 'page');
+  if (!target) throw new Error('no page target');
+  ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
+  ws.addEventListener('message', ev => {
+    const m = JSON.parse(ev.data);
+    if (m.id && pending.has(m.id)) {
+      const p = pending.get(m.id); pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message)); else p.resolve(m.result);
+    }
+    if (m.method === 'Runtime.exceptionThrown') {
+      consoleErrors.push('exception: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
+    }
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
+      consoleErrors.push('console.error: ' + m.params.args.map(a => a.value ?? a.description).join(' '));
+    }
+    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') {
+      consoleErrors.push('log: ' + m.params.entry.text);
+    }
+  });
+  await send('Runtime.enable');
+  await send('Log.enable');
+  await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+  await send('Page.navigate', { url: baseUrl });
+  await sleep(900);
+
+  console.log('星陨回响 · 浏览器端到端验收（手机 390×844）');
+
+  await check('标题页渲染与版本号', async () => {
+    const v = await evalJS(`({ title: document.title, ver: window.Starfall?.version, active: document.querySelector('.screen.active')?.id, modes: document.querySelectorAll('.mode-list .btn').length, navs: document.querySelectorAll('.nav-tile').length })`);
+    assert.equal(v.title, '星陨回响 · Starfall Echo');
+    assert.equal(v.ver, '1.0.0');
+    assert.equal(v.active, 'screen-title');
+    assert.equal(v.modes, 3);
+    assert.equal(v.navs, 6);
+    return true;
+  });
+
+  await check('标题页截图', async () => {
+    const shot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 75 });
+    fs.writeFileSync(path.join(ROOT, 'tests', 'shot-title.jpg'), Buffer.from(shot.data, 'base64'));
+    return true;
+  });
+
+  await check('进入每日回响 → 角色选择 → 启程', async () => {
+    await evalJS(`document.getElementById('btn-mode-daily').click()`);
+    await sleep(120);
+    const c = await evalJS(`({ active: document.querySelector('.screen.active')?.id, cards: document.querySelectorAll('.char-card').length })`);
+    assert.equal(c.active, 'screen-char');
+    assert.equal(c.cards, 4);
+    await evalJS(`document.querySelectorAll('.char-card')[2].click(); document.getElementById('btn-start-run').click()`);
+    await sleep(350);
+    const g = await evalJS(`({ active: document.querySelector('.screen.active')?.id, mode: Starfall.engine?.mode, char: Starfall.engine?.char.id, seed: Starfall.engine?.seed, w: document.getElementById('game-canvas').width, h: document.getElementById('game-canvas').height })`);
+    assert.equal(g.active, 'screen-game');
+    assert.equal(g.mode, 'daily');
+    assert.equal(g.char, 'arcanist');
+    assert.ok(g.w > 300 && g.h > 600);
+    return true;
+  });
+
+  await check('摇杆指针输入驱动角色移动', async () => {
+    const before = await evalJS(`({x: Starfall.engine.player.x, y: Starfall.engine.player.y})`);
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 110, y: 600, id: 1 }] });
+    await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 155, y: 600, id: 1 }] });
+    await sleep(420);
+    const after = await evalJS(`({x: Starfall.engine.player.x, y: Starfall.engine.player.y})`);
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.ok(Math.hypot(after.x - before.x, after.y - before.y) > 15, '摇杆未产生位移');
+    return true;
+  });
+
+  await check('战斗模拟刷怪、自动攻击与击杀', async () => {
+    const r = await evalJS(`(() => { Starfall.stepManual(16, {x:0.5,y:0.2}); const e=Starfall.engine; return { kills:e.stats.kills, shots:e.stats.damageDealt, time:e.time, enemies:e.enemies.length, drops:e.drops.length, weapons:e.weapons.length }; })()`);
+    assert.ok(r.time >= 16);
+    assert.ok(r.kills > 0, `未击杀敌人: ${JSON.stringify(r)}`);
+    assert.ok(r.shots > 0);
+    return true;
+  });
+
+  await check('升级三选一弹层与选择生效', async () => {
+    const r = await evalJS(`(() => { const e=Starfall.engine; e._gainXp(500); e.step(1/60, {}); Starfall.consumeEvents(); return { state:e.state, visible:!document.getElementById('overlay-levelup').classList.contains('hidden'), cards:document.querySelectorAll('.up-card').length }; })()`);
+    assert.equal(r.state, 'levelup');
+    assert.equal(r.visible, true);
+    assert.equal(r.cards, 3);
+    await evalJS(`document.querySelector('.up-card').click()`);
+    await sleep(80);
+    const s = await evalJS(`({ state: Starfall.engine.state, hidden: document.getElementById('overlay-levelup').classList.contains('hidden') })`);
+    assert.equal(s.state, 'playing');
+    assert.equal(s.hidden, true);
+    return true;
+  });
+
+  await check('闪避按钮、暂停与倍速切换', async () => {
+    const r = await evalJS(`(() => { const e=Starfall.engine; const before=e.stats.dodges; document.getElementById('btn-dodge').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:9})); Starfall.stepManual(0.05, {x:1,y:0}); return e.stats.dodges > before; })()`);
+    assert.equal(r, true);
+    await evalJS(`document.getElementById('btn-speed').click()`);
+    assert.notEqual(await evalJS(`document.getElementById('btn-speed').textContent`), '1×');
+    await evalJS(`document.getElementById('btn-pause').click()`);
+    assert.equal(await evalJS(`!document.getElementById('overlay-pause').classList.contains('hidden')`), true);
+    await evalJS(`document.getElementById('btn-resume').click()`);
+    assert.equal(await evalJS(`document.getElementById('overlay-pause').classList.contains('hidden')`), true);
+    return true;
+  });
+
+  await check('游戏画面截图', async () => {
+    await evalJS(`Starfall.stepManual(4, {x:0.3,y:-0.2})`);
+    await sleep(120);
+    const shot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 78 });
+    fs.writeFileSync(path.join(ROOT, 'tests', 'shot-game.jpg'), Buffer.from(shot.data, 'base64'));
+    return true;
+  });
+
+  await check('返回主界面与全部菜单页可用', async () => {
+    await evalJS(`Starfall.go('title')`);
+    for (const nav of ['char', 'talents', 'codex', 'achievements', 'leaderboard', 'settings']) {
+      await evalJS(`Starfall.go('${nav}')`);
+      const act = await evalJS(`document.querySelector('.screen.active')?.id`);
+      assert.equal(act, 'screen-' + nav);
+    }
+    await evalJS(`document.querySelector('#codex-tabs .tab[data-tab="boss"]').click()`);
+    assert.equal(await evalJS(`document.querySelectorAll('#codex-list .info-card').length`), 4);
+    await evalJS(`Starfall.go('title')`);
+    return true;
+  });
+
+  await check('桌面视口 1280×800 适配', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await evalJS(`Starfall.startRun('main','vanguard')`);
+    await sleep(220);
+    const r = await evalJS(`({w:document.getElementById('game-canvas').width, h:document.getElementById('game-canvas').height, state:Starfall.engine.state})`);
+    assert.ok(r.w >= 1200 && r.h >= 780);
+    return true;
+  });
+
+  await check('控制台与运行时错误为 0', async () => {
+    assert.deepEqual(consoleErrors, []);
+    return true;
+  });
+
+  console.log(`\n结果：${passed} 项全部通过 · 控制台 0 错误`);
+} finally {
+  try { ws?.close(); } catch {}
+  chrome.kill('SIGKILL');
+  server.close();
+  try { fs.rmSync(userDir, { recursive: true, force: true }); } catch {}
+}

@@ -1,0 +1,206 @@
+// 《星陨回响》静态内容数据：角色、武器、遗物、敌人、星王、星域、天赋、成就
+// 纯数据模块，不依赖 DOM，便于 Node 单测直接导入。
+
+export const VERSION = '1.0.0';
+export const GAME_TITLE = '星陨回响';
+
+export const RARITY = {
+  common: { name: '普通', cls: '' },
+  rare: { name: '稀有', cls: 'rare' },
+  epic: { name: '史诗', cls: 'epic' },
+  legend: { name: '传说', cls: 'legend' },
+};
+
+export const CHARACTERS = [
+  {
+    id: 'ranger', name: '游侠 · 岚', title: '星环拾荒者', icon: '➶',
+    desc: '均衡而迅捷，闪避冷却最短，擅长在弹幕缝隙里穿梭。',
+    hp: 110, speed: 218, damage: 1, area: 1, xp: 1, luck: 1.05, dodgeCd: 3.2,
+    startWeapon: 'pulse', passive: '闪避后 1.5 秒内暴击率 +35%',
+    bars: { 生命: 3, 机动: 5, 火力: 4 },
+  },
+  {
+    id: 'engineer', name: '工程师 · 砾', title: '废舰机械师', icon: '⚙',
+    desc: '生命厚实、遗物拾取范围更大，开局自带哨戒炮替你火力压制。',
+    hp: 145, speed: 188, damage: 0.95, area: 1.05, xp: 1, luck: 1.15, dodgeCd: 4.2,
+    startWeapon: 'turret', passive: '宝箱与遗物出现率 +18%，拾取范围 +40%',
+    bars: { 生命: 5, 机动: 2, 火力: 4 },
+  },
+  {
+    id: 'arcanist', name: '秘术师 · 汐', title: '回响观测员', icon: '✧',
+    desc: '脆弱却璀璨，经验获取更快、技能范围更大，升级节奏领先全场。',
+    hp: 85, speed: 206, damage: 1.12, area: 1.22, xp: 1.28, luck: 1.1, dodgeCd: 3.8,
+    startWeapon: 'orbit', passive: '经验 +28%，攻击范围 +22%',
+    bars: { 生命: 2, 机动: 4, 火力: 5 },
+  },
+  {
+    id: 'vanguard', name: '重装 · 岳', title: '旧舰守卫', icon: '⛨',
+    desc: '自带再生护盾与近身震荡场，越是被包围越能稳住阵线。',
+    hp: 175, speed: 176, damage: 1.04, area: 1.15, xp: 0.95, luck: 1, dodgeCd: 4.6,
+    startWeapon: 'shock', passive: '每 8 秒回复 1 点护盾，护盾上限 3',
+    bars: { 生命: 5, 机动: 2, 火力: 3 },
+  },
+];
+
+// 12 把基础武器 + 12 把进化形态（进化不占独立槽，替换原武器并升星）
+export const WEAPONS = [
+  { id: 'pulse', name: '脉冲双枪', icon: '⌁', rarity: 'common', maxLevel: 5, cooldown: 0.72, damage: 12, speed: 520, count: 1, pierce: 0, kind: 'bullet',
+    desc: '向最近的异体连发高能脉冲弹。', levelTxt: ['基础单发', '弹数 +1', '伤害 +30%', '射速 +18%', '弹数 +1、穿透 +1'],
+    evolveTo: 'starlink', evolveRelic: 'haste' },
+  { id: 'orbit', name: '星轨光刃', icon: '◌', rarity: 'common', maxLevel: 5, cooldown: 1.4, damage: 18, speed: 0, count: 2, radius: 62, kind: 'orbit',
+    desc: '两柄光刃绕身旋转，切割贴近的一切。', levelTxt: ['2 柄环绕', '半径 +18%', '伤害 +35%', '光刃 +1', '转速与伤害提升'],
+    evolveTo: 'moonwheel', evolveRelic: 'area' },
+  { id: 'arc', name: '电弧线圈', icon: '⚡', rarity: 'rare', maxLevel: 5, cooldown: 1.85, damage: 22, speed: 0, count: 2, range: 230, kind: 'chain',
+    desc: '释放跳跃电弧，在敌群间连锁传导。', levelTxt: ['跳跃 2 次', '跳跃 +1', '伤害 +35%', '跳跃 +1', '连锁伤害翻倍'],
+    evolveTo: 'stormgrid', evolveRelic: 'crit' },
+  { id: 'singularity', name: '引力奇点', icon: '●', rarity: 'epic', maxLevel: 5, cooldown: 4.6, damage: 26, speed: 0, count: 1, radius: 105, kind: 'vortex',
+    desc: '投出微型黑洞，持续牵引并碾碎周围异体。', levelTxt: ['持续 2.2 秒', '范围 +20%', '伤害 +40%', '持续 +1 秒', '牵引翻倍'],
+    evolveTo: 'blackhole', evolveRelic: 'magnet' },
+  { id: 'frost', name: '霜冻射线', icon: '❄', rarity: 'rare', maxLevel: 5, cooldown: 1.5, damage: 14, speed: 0, count: 1, range: 270, kind: 'beam',
+    desc: '瞬间冻结前方扇形区域并造成碎冰伤害。', levelTxt: ['减速 35%', '伤害 +30%', '范围 +25%', '冻结 0.8 秒', '碎冰额外爆裂'],
+    evolveTo: 'absolutezero', evolveRelic: 'cooldown' },
+  { id: 'flame', name: '烈焰喷射', icon: '♨', rarity: 'common', maxLevel: 5, cooldown: 1.1, damage: 11, speed: 240, count: 1, range: 190, kind: 'cone',
+    desc: '朝最近目标喷出灼热火浪，留下短暂余烬。', levelTxt: ['基础火浪', '宽度 +30%', '伤害 +35%', '附加灼烧', '余烬范围翻倍'],
+    evolveTo: 'solarjet', evolveRelic: 'power' },
+  { id: 'turret', name: '自动哨戒炮', icon: '▣', rarity: 'rare', maxLevel: 5, cooldown: 1.05, damage: 13, speed: 480, count: 1, kind: 'turret',
+    desc: '在身旁部署浮空炮台，自动索敌射击。', levelTxt: ['1 座炮台', '射速 +20%', '炮台 +1', '伤害 +35%', '炮台 +1'],
+    evolveTo: 'swarm', evolveRelic: 'multishot' },
+  { id: 'shock', name: '震荡力场', icon: '◎', rarity: 'common', maxLevel: 5, cooldown: 2.2, damage: 16, speed: 0, count: 1, radius: 96, kind: 'nova',
+    desc: '以自身为中心爆发冲击波，击退并震伤近身异体。', levelTxt: ['基础冲击', '半径 +20%', '伤害 +40%', '击退翻倍', '附加护盾回复'],
+    evolveTo: 'resonance', evolveRelic: 'armor' },
+  { id: 'missile', name: '追踪飞弹', icon: '➤', rarity: 'rare', maxLevel: 5, cooldown: 1.7, damage: 24, speed: 290, count: 2, kind: 'homing',
+    desc: '射出会自动拐弯的寻的飞弹，命中后小范围爆炸。', levelTxt: ['2 枚飞弹', '爆炸范围 +20%', '飞弹 +1', '伤害 +40%', '飞弹 +2'],
+    evolveTo: 'hive', evolveRelic: 'multishot' },
+  { id: 'meteor', name: '陨石召唤', icon: '☄', rarity: 'epic', maxLevel: 5, cooldown: 3.8, damage: 44, speed: 0, count: 2, radius: 78, kind: 'meteor',
+    desc: '呼叫星环残骸砸向敌群密集处。', levelTxt: ['2 颗陨石', '伤害 +35%', '陨石 +1', '范围 +25%', '留下熔岩裂隙'],
+    evolveTo: 'skysfall', evolveRelic: 'power' },
+  { id: 'aegis', name: '弹幕护盾', icon: '◈', rarity: 'epic', maxLevel: 5, cooldown: 0.1, damage: 8, speed: 0, count: 1, kind: 'aegis',
+    desc: '环绕的棱镜护盾会抵消敌方弹幕，并反弹能量弹。', levelTxt: ['抵消 1 发', '反弹伤害 +50%', '抵消 +1 发', '护盾回转加速', '反弹变为穿透激光'],
+    evolveTo: 'prism', evolveRelic: 'armor' },
+  { id: 'reaper', name: '灵魂收割', icon: '✦', rarity: 'legend', maxLevel: 5, cooldown: 2.9, damage: 30, speed: 0, count: 1, radius: 150, kind: 'soul',
+    desc: '收割范围内最虚弱的异体，按已损失生命追加伤害。', levelTxt: ['收割 1 目标', '范围 +20%', '伤害 +35%', '收割 +1', '击杀回血'],
+    evolveTo: 'voidecho', evolveRelic: 'vampire' },
+
+  // ---- 进化形态 ----
+  { id: 'starlink', name: '星链连射', icon: '✧', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 0.42, damage: 24, speed: 620, count: 4, pierce: 2, kind: 'bullet',
+    desc: '【进化】四道星链穿透整片战场，暴击触发分裂弹。' },
+  { id: 'moonwheel', name: '回旋月轮', icon: '☾', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 1.0, damage: 42, speed: 0, count: 5, radius: 96, kind: 'orbit',
+    desc: '【进化】五柄巨型月轮高速回旋，贴近即被碾碎。' },
+  { id: 'stormgrid', name: '雷暴矩阵', icon: '⛈', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 1.25, damage: 46, speed: 0, count: 1, range: 300, kind: 'chain',
+    desc: '【进化】电弧跳跃 7 次并在落点引爆雷云。' },
+  { id: 'blackhole', name: '黑洞漩涡', icon: '◉', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 3.6, damage: 66, speed: 0, count: 1, radius: 155, kind: 'vortex',
+    desc: '【进化】巨型奇点将整片敌群卷入中心持续碾压。' },
+  { id: 'absolutezero', name: '绝对零度', icon: '❅', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 1.05, damage: 40, speed: 0, count: 1, range: 340, kind: 'beam',
+    desc: '【进化】全屏霜束冻结并让冻结目标碎裂成冰晶弹。' },
+  { id: 'solarjet', name: '恒星喷流', icon: '☀', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 0.75, damage: 34, speed: 300, count: 1, range: 280, kind: 'cone',
+    desc: '【进化】炽白喷流横扫前方，留下持续灼烧的星火带。' },
+  { id: 'swarm', name: '蜂群炮台', icon: '✣', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 0.72, damage: 30, speed: 540, count: 1, kind: 'turret',
+    desc: '【进化】四座自律炮台组成交叉火力网。' },
+  { id: 'resonance', name: '共振冲击', icon: '❂', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 1.55, damage: 48, speed: 0, count: 1, radius: 165, kind: 'nova',
+    desc: '【进化】双环共振波大范围击退并恢复护盾。' },
+  { id: 'hive', name: '蜂巢导弹', icon: '✺', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 1.15, damage: 48, speed: 340, count: 6, kind: 'homing',
+    desc: '【进化】一次齐射六枚智能导弹，覆盖整片战场。' },
+  { id: 'skysfall', name: '天穹坠落', icon: '☄', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 2.7, damage: 92, speed: 0, count: 4, radius: 110, kind: 'meteor',
+    desc: '【进化】四道陨星连坠，熔岩裂隙持续灼烧。' },
+  { id: 'prism', name: '棱镜壁垒', icon: '◇', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 0.1, damage: 32, speed: 0, count: 1, kind: 'aegis',
+    desc: '【进化】三面棱镜抵消弹幕并反弹穿透光束。' },
+  { id: 'voidecho', name: '虚空回响', icon: '✴', rarity: 'legend', maxLevel: 1, evolved: true, cooldown: 1.8, damage: 78, speed: 0, count: 1, radius: 220, kind: 'soul',
+    desc: '【进化】同时收割三名目标，每次击杀回复生命。' },
+];
+
+export const WEAPON_MAP = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
+
+export const RELICS = [
+  { id: 'power', name: '炽核电池', icon: '▲', rarity: 'common', max: 5, desc: '全武器伤害 +12% / 级', effect: { damage: 0.12 } },
+  { id: 'haste', name: '超频线圈', icon: '»', rarity: 'common', max: 5, desc: '攻击冷却 -8% / 级', effect: { haste: 0.08 } },
+  { id: 'area', name: '空间扩幅器', icon: '◯', rarity: 'common', max: 5, desc: '攻击范围与弹体尺寸 +10% / 级', effect: { area: 0.10 } },
+  { id: 'speed', name: '轻盈推进器', icon: '➤', rarity: 'common', max: 5, desc: '移动速度 +7% / 级', effect: { move: 0.07 } },
+  { id: 'armor', name: '残舰装甲', icon: '⛨', rarity: 'common', max: 5, desc: '最大生命 +18 / 级，每秒回复 +0.3', effect: { hp: 18, regen: 0.3 } },
+  { id: 'magnet', name: '引力牵引器', icon: '⊕', rarity: 'common', max: 5, desc: '经验拾取范围 +28% / 级', effect: { pickup: 0.28 } },
+  { id: 'crit', name: '聚焦透镜', icon: '✧', rarity: 'rare', max: 5, desc: '暴击率 +6%，暴击伤害 +15% / 级', effect: { crit: 0.06, critDmg: 0.15 } },
+  { id: 'multishot', name: '分裂棱镜', icon: '⋔', rarity: 'rare', max: 3, desc: '弹道类武器额外发射 +1 发 / 级', effect: { extra: 1 } },
+  { id: 'pierce', name: '穿甲针', icon: '↠', rarity: 'rare', max: 3, desc: '弹体穿透 +1 / 级', effect: { pierce: 1 } },
+  { id: 'cooldown', name: '低温电容', icon: '❄', rarity: 'rare', max: 4, desc: '技能冷却 -7%，敌人移速 -4% / 级', effect: { haste: 0.07, slow: 0.04 } },
+  { id: 'vampire', name: '血色虹吸', icon: '♥', rarity: 'epic', max: 3, desc: '每击杀 18 名敌人回复 1 点生命 / 级', effect: { leech: 1 } },
+  { id: 'luck', name: '星运罗盘', icon: '☘', rarity: 'rare', max: 4, desc: '稀有及以上强化出现率 +12% / 级', effect: { luck: 0.12 } },
+  { id: 'growth', name: '回响增幅器', icon: '⌅', rarity: 'epic', max: 3, desc: '经验获取 +16% / 级', effect: { xp: 0.16 } },
+  { id: 'bounce', name: '折跃棱晶', icon: '◇', rarity: 'epic', max: 3, desc: '弹体命中后弹射至附近目标 +1 次 / 级', effect: { bounce: 1 } },
+  { id: 'shield', name: '相位护盾', icon: '◈', rarity: 'epic', max: 3, desc: '护盾上限 +1，每 12 秒恢复 1 点 / 级', effect: { shield: 1 } },
+  { id: 'overdrive', name: '过载核心', icon: '✹', rarity: 'legend', max: 2, desc: '生命低于 40% 时伤害 +45% / 级、射速 +20% / 级', effect: { overdrive: 0.45 } },
+];
+export const RELIC_MAP = Object.fromEntries(RELICS.map(r => [r.id, r]));
+
+export const ENEMIES = [
+  { id: 'drifter', name: '漂蚀体', icon: '•', hp: 22, speed: 62, damage: 8, radius: 11, xp: 3, behavior: 'chase', color: '#8fa8d8', minTime: 0 },
+  { id: 'skitter', name: '裂爪虫', icon: '‹', hp: 16, speed: 108, damage: 7, radius: 9, xp: 4, behavior: 'dasher', color: '#ff8f9c', minTime: 20 },
+  { id: 'spitter', name: '酸蚀孢子', icon: '◦', hp: 30, speed: 52, damage: 9, radius: 12, xp: 6, behavior: 'shooter', color: '#a7e07a', minTime: 45 },
+  { id: 'brute', name: '铁壳巨兽', icon: '■', hp: 95, speed: 42, damage: 15, radius: 18, xp: 11, behavior: 'tank', color: '#c99b6a', minTime: 75 },
+  { id: 'splitter', name: '双生晶核', icon: '❖', hp: 42, speed: 68, damage: 8, radius: 13, xp: 7, behavior: 'splitter', color: '#c78cff', minTime: 110 },
+  { id: 'bomber', name: '自爆脉冲', icon: '✹', hp: 26, speed: 92, damage: 18, radius: 12, xp: 6, behavior: 'bomber', color: '#ffb45c', minTime: 140 },
+  { id: 'phantom', name: '相位幽影', icon: '◌', hp: 34, speed: 88, damage: 11, radius: 11, xp: 8, behavior: 'phantom', color: '#6be5ff', minTime: 190 },
+  { id: 'healer', name: '愈合结节', icon: '✚', hp: 55, speed: 50, damage: 6, radius: 13, xp: 10, behavior: 'healer', color: '#6ee7a8', minTime: 240 },
+  { id: 'summoner', name: '巢母', icon: '⬢', hp: 110, speed: 38, damage: 10, radius: 17, xp: 15, behavior: 'summoner', color: '#ff6b8a', minTime: 320 },
+  { id: 'lancer', name: '星矛冲锋者', icon: '➤', hp: 78, speed: 76, damage: 16, radius: 14, xp: 12, behavior: 'charge', color: '#ffe07a', minTime: 420 },
+];
+export const BOSSES = [
+  { id: 'warden', name: '坠星守望者', icon: '◈', time: 180, hp: 1400, speed: 58, damage: 18, radius: 32, xp: 120, color: '#ff6b8a', pattern: 'ring', score: 600 },
+  { id: 'weaver', name: '回响织网者', icon: '✳', time: 420, hp: 4600, speed: 66, damage: 22, radius: 36, xp: 260, color: '#a78bfa', pattern: 'spiral', score: 1600 },
+  { id: 'devourer', name: '深渊吞噬者', icon: '◉', time: 720, hp: 13000, speed: 52, damage: 28, radius: 42, xp: 520, color: '#ffcb6b', pattern: 'cross', score: 4000 },
+  { id: 'sovereign', name: '星环终焉王', icon: '♛', time: 840, hp: 26000, speed: 72, damage: 34, radius: 48, xp: 1200, color: '#5ee7ff', pattern: 'all', score: 10000 },
+];
+export const BOSS_MAP = Object.fromEntries(BOSSES.map(b => [b.id, b]));
+
+export const BIOMES = [
+  { name: '坠星平原', until: 180, bg: '#070d1c', grid: 'rgba(94,231,255,.06)', nebula: '#14264d', enemies: ['drifter', 'skitter', 'spitter'] },
+  { name: '锈铁裂谷', until: 420, bg: '#140c1c', grid: 'rgba(255,155,110,.06)', nebula: '#3b1c3a', enemies: ['drifter', 'skitter', 'spitter', 'brute', 'splitter'] },
+  { name: '霜蚀回廊', until: 660, bg: '#081820', grid: 'rgba(110,231,255,.06)', nebula: '#103b48', enemies: ['skitter', 'brute', 'splitter', 'bomber', 'phantom', 'healer'] },
+  { name: '熔核深空', until: 900, bg: '#1a0f14', grid: 'rgba(255,203,107,.06)', nebula: '#4a1d24', enemies: ['brute', 'splitter', 'bomber', 'phantom', 'healer', 'summoner', 'lancer'] },
+  { name: '终焉星环', until: Infinity, bg: '#0d0a1f', grid: 'rgba(167,139,250,.07)', nebula: '#2c1c58', enemies: ['splitter', 'bomber', 'phantom', 'healer', 'summoner', 'lancer', 'spitter'] },
+];
+
+export const EVENTS = [
+  { id: 'swarm', name: '异体潮涌', desc: '刷怪速度翻倍，持续 22 秒', duration: 22 },
+  { id: 'meteor', name: '陨石雨', desc: '天降陨石轰击战场，小心脚下', duration: 14 },
+  { id: 'gold', name: '星尘喷流', desc: '击杀星尘掉落 +60%，持续 25 秒', duration: 25 },
+  { id: 'frenzy', name: '过载共振', desc: '全武器射速 +35%，持续 20 秒', duration: 20 },
+];
+
+export const TALENTS = [
+  { id: 'vitality', name: '舰体强化', icon: '♥', max: 5, costs: [40, 90, 170, 290, 460], desc: '初始最大生命 +15 / 级' },
+  { id: 'firepower', name: '弹药标定', icon: '▲', max: 5, costs: [50, 110, 200, 340, 540], desc: '全武器基础伤害 +6% / 级' },
+  { id: 'agility', name: '矢量推进', icon: '➤', max: 5, costs: [40, 90, 170, 290, 460], desc: '移动速度 +5% / 级' },
+  { id: 'magnetism', name: '晶体感应', icon: '⊕', max: 5, costs: [35, 80, 150, 260, 420], desc: '经验拾取范围 +18% / 级' },
+  { id: 'fortune', name: '星环眷顾', icon: '☘', max: 4, costs: [70, 150, 280, 480], desc: '升级稀有选项概率 +8% / 级' },
+  { id: 'recovery', name: '纳米修复', icon: '✚', max: 4, costs: [60, 130, 240, 400], desc: '每秒生命回复 +0.25 / 级' },
+  { id: 'starting', name: '备用模块', icon: '✧', max: 2, costs: [120, 320], desc: '开局额外获得 1 次重抽机会 / 级' },
+  { id: 'shield', name: '相位预充', icon: '◈', max: 2, costs: [150, 400], desc: '开局自带 +1 点护盾 / 级' },
+];
+
+export const ACHIEVEMENTS = [
+  { id: 'first_run', name: '首次坠落', desc: '完成任意一局游戏', icon: '◈' },
+  { id: 'lv10', name: '初露回响', desc: '单局达到 10 级', icon: '⌁' },
+  { id: 'lv30', name: '共鸣大师', desc: '单局达到 30 级', icon: '✧' },
+  { id: 'kill100', name: '清道夫', desc: '单局击杀 100 名异体', icon: '☠' },
+  { id: 'kill500', name: '星环清剿', desc: '单局击杀 500 名异体', icon: '✹' },
+  { id: 'kill1500', name: '无尽收割', desc: '单局击杀 1500 名异体', icon: '♛' },
+  { id: 'boss1', name: '守望终结', desc: '击败坠星守望者', icon: '◉' },
+  { id: 'boss2', name: '织网断绝', desc: '击败回响织网者', icon: '✳' },
+  { id: 'boss3', name: '吞噬止息', desc: '击败深渊吞噬者', icon: '☄' },
+  { id: 'win', name: '终焉回响', desc: '通关远征模式', icon: '♛' },
+  { id: 'evolve', name: '武器共鸣', desc: '首次进化一把武器', icon: '✴' },
+  { id: 'sixweapons', name: '全副武装', desc: '单局同时持有 6 把武器', icon: '▤' },
+  { id: 'maxrelic', name: '极致改装', desc: '将任意遗物升至满级', icon: '⚙' },
+  { id: 'dodge20', name: '幽灵步法', desc: '单局成功闪避 20 次', icon: '↯' },
+  { id: 'combo50', name: '连锁风暴', desc: '达成 50 连击', icon: '⌁' },
+  { id: 'survive5', name: '五分钟不朽', desc: '单局存活 5 分钟', icon: '☼' },
+  { id: 'survive10', name: '十分钟星援', desc: '单局存活 10 分钟', icon: '☾' },
+  { id: 'endless10', name: '超越极限', desc: '无尽模式存活 10 分钟', icon: '∞' },
+  { id: 'daily', name: '今日回响', desc: '完成一次每日挑战', icon: '☼' },
+  { id: 'dust500', name: '星尘收藏家', desc: '累计获得 500 星尘', icon: '✦' },
+  { id: 'dust3000', name: '星环富豪', desc: '累计获得 3000 星尘', icon: '✦' },
+  { id: 'talentmax', name: '天赋圆满', desc: '任意天赋升至满级', icon: '✧' },
+  { id: 'nohit3', name: '毫发无伤', desc: '单局前 3 分钟未受伤害', icon: '⛨' },
+  { id: 'allchar', name: '全员集结', desc: '使用全部 4 名拾荒者各完成一局', icon: '⚑' },
+];
+
+export const MODE_NAMES = { main: '远征模式', endless: '无尽星潮', daily: '每日回响' };
