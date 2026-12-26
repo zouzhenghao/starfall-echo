@@ -42,14 +42,15 @@ export class Renderer {
     this._grid(ctx, engine.time);
 
     const flags = observer?.flags || {};
-    if (flags.safeViz) this._dangerHeat(ctx, engine);
+    const replay = observer?.replay?.active;
+    if (flags.safeViz || replay) this._dangerHeat(ctx, engine);
 
     this._hazards(ctx, engine.hazards, engine.time);
     this._bullets(ctx, engine.bullets, engine.time);
     this._pickups(ctx, engine.pickups, engine.time);
     this._effects(ctx, engine.effects);
     this._soul(ctx, engine.player, engine.time);
-    if (flags.pathViz && observer.lastPlan) this._aiPath(ctx, engine, observer);
+    if ((flags.pathViz || replay) && observer.lastPlan) this._aiPath(ctx, engine, observer);
     else if (engine.diff.hint && observer.lastPlan) this._easyHint(ctx, engine, observer);
     this._banner(ctx, engine.attackBanner);
     ctx.restore();

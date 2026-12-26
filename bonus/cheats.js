@@ -29,6 +29,7 @@ export class ObserverProtocol {
       autoPilot: false, god: false, smallHit: false, autoGuard: false,
       autoSkill: false, infSkill: false, freezeBullets: false,
       pathViz: false, safeViz: false, telemetry: false, magnet: false,
+      autoRevive: false, dodgeBoost: false, autoReplay: false, showDecision: false,
       slowTime: 0, timeScale: 1, scoreMult: 1,
       smoothness: 2, aiProfile: 'balanced',
     };
@@ -36,8 +37,12 @@ export class ObserverProtocol {
     this.microPhases = 0;
     this.autoSkills = 0;
     this.lastPlan = null;
+    this.lastDecision = '待命';
+    this.revivesLeft = 3;
     this._microCd = 0;
     this._shieldCd = 0;
+    this._decisionLock = 0;
+    this.replay = { active: false, t: 0, dur: 1.6, cd: 0, title: '', why: '', how: '', count: 0 };
   }
 
   unlock() { this.unlocked = true; return '观测者协议 · 审判篇已解锁'; }
@@ -54,6 +59,22 @@ export class ObserverProtocol {
     if (on) this.flags.autoSkill = true;
     return this.flags.autoPilot;
   }
+  // 人类躲不掉的极限瞬间：慢动作回放 + 解释 AI 靠什么机制穿过
+  triggerReplay(title, why, how, dur = 1.6) {
+    if (!this.flags.autoReplay || this.replay.cd > 0) return false;
+    Object.assign(this.replay, { active: true, t: 0, dur, cd: 5.0, title, why, how });
+    this.replay.count++;
+    return true;
+  }
+  tickReplay(realDt) {
+    if (this.replay.cd > 0) this.replay.cd = Math.max(0, this.replay.cd - realDt);
+    if (this.replay.active) {
+      this.replay.t += realDt;
+      if (this.replay.t >= this.replay.dur) this.replay.active = false;
+    }
+  }
+  get replayTimeScale() { return this.replay.active ? 0.22 : 1; }
+  decisionText() { return `✦ ${this.lastDecision || '待命'}`; }
   applyPreset(name) {
     const p = OBSERVER_PRESETS[name];
     if (!p) return '未找到预设';
@@ -65,7 +86,7 @@ export class ObserverProtocol {
   syncEngine(engine, dt = 0) {
     if (!engine) return;
     const active = Object.entries(this.flags).filter(([k, v]) =>
-      (typeof v === 'boolean' && v && !['pathViz', 'safeViz', 'telemetry', 'magnet'].includes(k)) ||
+      (typeof v === 'boolean' && v && !['pathViz', 'safeViz', 'telemetry', 'magnet', 'showDecision', 'autoReplay'].includes(k)) ||
       (k === 'slowTime' && v > 0) || (k === 'timeScale' && v !== 1) || (k === 'scoreMult' && v !== 1));
     if (active.length) {
       engine.assisted = true;
@@ -73,19 +94,38 @@ export class ObserverProtocol {
     }
     if (this._microCd > 0) this._microCd -= dt;
     if (this._shieldCd > 0) this._shieldCd -= dt;
+    if (this._decisionLock > 0) this._decisionLock -= dt;
+    if (this.flags.autoRevive && engine.player.hp <= 0 && this.revivesLeft > 0) {
+      this.revivesLeft--;
+      const p = engine.player;
+      p.hp = Math.max(1, Math.round(p.maxHp * 0.4));
+      p.kr = 0; p.invuln = Math.max(p.invuln, 2.0);
+      engine.bullets.length = 0; engine.hazards.length = 0;
+      engine.effects.push({ kind: 'burst', x: p.x, y: p.y, t: 0, max: 0.45, r: 100 });
+      engine.markAssist('autoRevive');
+      engine.emit('revive', { left: this.revivesLeft });
+      this.lastDecision = `相位复活 · 剩余 ${this.revivesLeft} 次`;
+      this._decisionLock = 0.8;
+    }
   }
 
   // 自动躲避 AI 自带的低频应急格挡
   autoShield(engine) {
     const p = engine.player;
     if (this._shieldCd > 0 || p.invuln > 0 || this.flags.god) return false;
-    this._shieldCd = 1.4;
-    p.invuln = Math.max(p.invuln, 0.5);
+    const sing = engine.diff.id === 'singularity';
+    this._shieldCd = sing ? 1.0 : 1.4;
+    p.invuln = Math.max(p.invuln, sing ? 0.55 : 0.5);
     engine._pushBullets(56, 115);
     engine.effects.push({ kind: 'guard', x: p.x, y: p.y, t: 0, max: 0.3 });
     engine.stats.guards++;
     engine.markAssist('autoShield');
     engine.emit('guard', {});
+    this.lastDecision = '应急格挡 · 弹开近身弹幕';
+    this._decisionLock = 0.7;
+    this.triggerReplay('全方向无解 · 应急格挡',
+      '该弹幕密度下人类无法通过任何走位避开碰撞',
+      'AI 逐帧仿真预测到必中，碰撞前一帧激活应急格挡，弹开 56px 内弹幕并获得相位无敌');
     return true;
   }
 
@@ -109,7 +149,7 @@ export class ObserverProtocol {
     const basePickups = prof.pickup ? engine.pickups.slice(0, 12).map(q => ({ ...q })) : [];
     const opts = {
       speedMult: p.speedMult,
-      doubleJump: engine.diff.id !== 'judgement',
+      doubleJump: engine.diff.id !== 'judgement' && engine.diff.id !== 'singularity',
       noClip: !!this.flags.noClip,
     };
 
@@ -226,20 +266,40 @@ export class ObserverProtocol {
       if ((best.fatal > 0 || best.risk > 75) && (engine.dash(output) || this.flags.infSkill)) {
         if (this.flags.infSkill) { p.dashCd = 0; p.dashTime = SKILLS.dash.dur; p.invuln = Math.max(p.invuln, SKILLS.dash.invuln); }
         this.autoSkills++;
+        this.lastDecision = '相位冲刺 · 穿透必中弹道';
+        this._decisionLock = 0.6;
+        if (best.fatal > 0) this.triggerReplay('必中弹幕 · 相位冲刺',
+          '该弹道已封死所有常规走位，人类 0.25 秒反应时间来不及',
+          'AI 逐帧推演 0.40 秒真实轨迹，判定必中后瞬时冲刺，获得 0.30 秒无敌脱离弹道');
       }
       let near = 0;
       for (const b of baseBullets) if (Math.hypot(b.x - p.x, b.y - p.y) < SKILLS.burst.radius) near++;
       if (near >= 4 && (engine.burst() || this.flags.infSkill)) {
         if (this.flags.infSkill) p.burstCd = 0;
         this.autoSkills++;
+        this.lastDecision = '回响爆发 · 清出安全空间';
+        this._decisionLock = 0.6;
       }
     }
     if (best.fatal > 0 && this._shieldCd <= 0) this.autoShield(engine);
+    const sing = engine.diff.id === 'singularity';
     if (best.fatal > 0 && p.invuln <= 0 && this._microCd <= 0) {
-      p.invuln = Math.max(p.invuln, 0.4);
+      p.invuln = Math.max(p.invuln, sing ? 0.46 : 0.4);
       engine.markAssist('microPhase');
       this.microPhases++;
-      this._microCd = 1.1;
+      this._microCd = sing ? 0.8 : 1.1;
+      this.lastDecision = '极限微相位 · 穿透无解死局';
+      this._decisionLock = 0.7;
+      this.triggerReplay('无解死局 · 微相位穿透',
+        '所有 24 个候选方向与切向绕行在 0.40 秒内均会碰撞',
+        'AI 启动极限相位穿透，随后沿仿真算出的最低风险走廊离开；人类没有这一帧操作窗口');
+    }
+    if (this._decisionLock <= 0) {
+      const deg = (Math.atan2(this.steer.y, this.steer.x) * 180 / Math.PI + 360) % 360;
+      const dir = ['向右', '向右下', '向下', '向左下', '向左', '向左上', '向上', '向右上'][Math.round(deg / 45) % 8];
+      this.lastDecision = best.fatal > 0 ? `${dir}求解 · 致命 ${best.fatal}`
+        : best.risk > 40 ? `${dir}绕行 · 风险 ${best.risk.toFixed(0)}`
+          : `${dir}滑行 · 稳定躲避`;
     }
     return output;
   }
@@ -273,6 +333,16 @@ export class ObserverProtocol {
       case 'fullSkills':
         p.dashCd = 0; p.burstCd = 0; p.guardCharges = 2; engine.markAssist('fullSkills');
         return '技能冷却已清零、护盾 +2';
+      case 'revive':
+        this.revivesLeft = 3; p.hp = p.maxHp; p.kr = 0; engine.markAssist('revive');
+        return '相位复活：生命回满 + 3 次复活就绪';
+      case 'spectacle': {
+        const msg = this.applyPreset('spectacle');
+        return msg + ' · 建议再选「极度困难」';
+      }
+      case 'replay':
+        this.flags.autoReplay = !this.flags.autoReplay;
+        return this.flags.autoReplay ? '极限慢放解说：开' : '极限慢放解说：关';
       default: return '未知指令';
     }
   }
@@ -283,6 +353,7 @@ export class ObserverProtocol {
       + `招式：${engine.attack?.def.name || '-'} · 速率 ×${engine.speedNow.toFixed(2)}\n`
       + `心形 ${engine.player.mode} · 判定 ${engine.hitRadius.toFixed(1)}px · 连击 ×${engine.comboMult.toFixed(2)}\n`
       + (pl ? `AI 风险 ${pl.risk.toFixed(1)} · 致命 ${pl.fatal} · 微相位 ${this.microPhases}\n` : '')
-      + `生命 ${engine.player.hp}/${engine.player.maxHp} · 侵蚀 ${engine.player.kr.toFixed(1)}`;
+      + `生命 ${engine.player.hp}/${engine.player.maxHp} · 侵蚀 ${engine.player.kr.toFixed(1)} · 复活 ${this.revivesLeft}\n`
+      + `AI 解说 ${this.lastDecision} · 慢放回放 ${this.replay.count}`;
   }
 }

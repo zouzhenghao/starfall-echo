@@ -82,7 +82,9 @@ export class Renderer {
     this._drawBullets(ctx, engine, view);
     this._drawEnemyBullets(ctx, engine, view);
     this._drawEffects(ctx, engine, view);
-    if (engine.observer?.flags.telemetry) this._drawObserverOverlay(ctx, engine);
+    const obs = engine.observer;
+    const of = obs?.flags;
+    if (of && (of.telemetry || of.pathViz || of.dangerViz || obs.replay?.active)) this._drawObserverOverlay(ctx, engine);
     ctx.restore();
 
     // 星蚀暗幕
@@ -457,7 +459,25 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
 
-    if (obs.flags.autoPilot) {
+    // 危险热区：敌弹/接触风险圈 + 安全走廊扇区
+    if (obs.flags.dangerViz || obs.replay?.active) {
+      for (const b of engine.ebullets) {
+        if (b.life <= 0) continue;
+        ctx.fillStyle = 'rgba(255,70,90,0.10)';
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.radius + 14, 0, Math.PI * 2); ctx.fill();
+      }
+      for (const e of engine.enemies) {
+        if (e.dead || e.hp <= 0) continue;
+        ctx.strokeStyle = 'rgba(255,120,90,0.22)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 16, 0, Math.PI * 2); ctx.stroke();
+      }
+      const a = Math.atan2(obs.desired?.y || 0, obs.desired?.x || 1);
+      ctx.fillStyle = 'rgba(142,245,194,0.10)';
+      ctx.beginPath(); ctx.moveTo(p.x, p.y);
+      ctx.arc(p.x, p.y, 96, a - 0.45, a + 0.45); ctx.closePath(); ctx.fill();
+    }
+
+    if (obs.flags.pathViz || obs.flags.telemetry || obs.replay?.active) {
       // 平滑路径拖尾
       const trail = obs.trail || [];
       if (trail.length > 1) {

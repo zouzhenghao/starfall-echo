@@ -59,6 +59,8 @@ export class GameEngine {
     this.cheatDamageMult = 1;
     this.cheatHaste = 0;
     this.cheatCrit = 0;
+    this.cheatCritDmg = 1;
+    this.cheatShieldReflect = false;
     this.cheatMagnet = 0;
     this.enemyTimeScale = 1;
     this.assisted = false;
@@ -1208,7 +1210,7 @@ export class GameEngine {
     let crit = false;
     if (critable && this.rng.chance(this.critChance)) {
       crit = true;
-      dmg *= this.critMult;
+      dmg *= this.critMult * this.cheatCritDmg;
     }
     if (this.boonEffects.execute && e.hp / e.maxHp < 0.3) dmg *= 1 + this.boonEffects.execute;
     if (e.affix === 'shielded' && !e.affixUsed) { e.affixUsed = true; dmg *= 0.5; }
@@ -1592,6 +1594,19 @@ export class GameEngine {
       }
       this.effects.push({ kind: 'nova', x: p.x, y: p.y, radius: 220, color: '#5ee7ff', life: 0.42, maxLife: 0.42 });
       this.emit('phaseGuard', {});
+      return false;
+    }
+    // 无限护盾强化：消耗一层护盾抵消伤害并反弹周围敌人与近身弹幕
+    if (this.cheatShieldReflect && p.shield > 0) {
+      p.shield--;
+      p.invuln = Math.max(p.invuln, 0.9);
+      this._buildGrid();
+      for (const e of this.grid.query(p.x, p.y, 180, [])) {
+        if (!e.dead && e.hp > 0) this._damageEnemy(e, 45 * this.damageMult, { critable: false });
+      }
+      for (const b of this.ebullets) if (Math.hypot(b.x - p.x, b.y - p.y) < 120) b.life = 0;
+      this.effects.push({ kind: 'nova', x: p.x, y: p.y, radius: 180, color: '#a8d5ff', life: 0.35, maxLife: 0.35 });
+      this.emit('shieldReflect', {});
       return false;
     }
     p.invuln = 1.7;

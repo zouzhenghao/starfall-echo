@@ -13,8 +13,8 @@ const CODE = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRigh
 function loadSave() {
   try {
     const o = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
-    return { best: o.best || {}, bestTime: o.bestTime || {}, ach: o.ach || [], observer: !!o.observer, runs: o.runs || 0 };
-  } catch { return { best: {}, bestTime: {}, ach: [], observer: false, runs: 0 }; }
+    return { best: o.best || {}, bestTime: o.bestTime || {}, ach: o.ach || [], observer: !!o.observer, spectacle: !!o.spectacle, runs: o.runs || 0 };
+  } catch { return { best: {}, bestTime: {}, ach: [], observer: false, spectacle: false, runs: 0 }; }
 }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} }
 
@@ -90,6 +90,7 @@ function setDifficulty(id) {
 function startRun({ diff = null, seed = null } = {}) {
   observer = new ObserverProtocol();
   observer.unlocked = save.observer;
+  if (save.spectacle) observer.applyPreset('spectacle');
   difficulty = diff || difficulty;
   engine = new DodgeEngine({ difficulty, seed, observer });
   renderer.shake = 0;
@@ -135,6 +136,8 @@ function refreshObserverPanel() {
     });
   });
   $$('.obs-preset').forEach(b => b.classList.remove('active'));
+  $('#btn-obs-spectacle').classList.toggle('on',
+    observer.flags.autoPilot && observer.flags.pathViz && observer.flags.autoReplay && !observer.flags.god);
   $('#observer-status').textContent = engine
     ? (engine.assisted ? `辅助局：${engine.assistFlags.slice(0, 4).join(' / ')}` : '协议待命')
     : '协议已解锁 · 进入战斗后可注入指令';
@@ -164,8 +167,9 @@ function updateBattleUI() {
   $('#shield-text').classList.toggle('hidden', p.guardCharges <= 0);
   $('#shield-text').textContent = '◈ ' + p.guardCharges;
 
-  const dashPct = p.dashCd <= 0 ? 100 : Math.max(0, 100 - p.dashCd / (SKILLS.dash.cd * engine.diff.skillCd) * 100);
-  const burstPct = p.burstCd <= 0 ? 100 : Math.max(0, 100 - p.burstCd / (SKILLS.burst.cd * engine.diff.skillCd) * 100);
+  const boost = observer.flags.dodgeBoost ? 0.5 : 1;
+  const dashPct = p.dashCd <= 0 ? 100 : Math.max(0, 100 - p.dashCd / (SKILLS.dash.cd * engine.diff.skillCd * boost) * 100);
+  const burstPct = p.burstCd <= 0 ? 100 : Math.max(0, 100 - p.burstCd / (SKILLS.burst.cd * engine.diff.skillCd * boost) * 100);
   $('#dash-bar').style.width = dashPct + '%';
   $('#burst-bar').style.width = burstPct + '%';
   $('#dash-cd').textContent = p.dashCd <= 0 ? '就绪' : p.dashCd.toFixed(1) + 's';
@@ -176,6 +180,17 @@ function updateBattleUI() {
 
   $('#telemetry-panel').classList.toggle('hidden', !observer.flags.telemetry);
   if (observer.flags.telemetry) $('#telemetry-panel').textContent = observer.telemetryText(engine);
+  const dec = $('#ai-decision'), rp = observer.replay;
+  const showDec = observer.flags.showDecision && engine.state === 'playing' && !rp.active;
+  dec.classList.toggle('hidden', !showDec);
+  if (showDec) dec.textContent = observer.decisionText();
+  const sr = $('#slow-replay');
+  sr.classList.toggle('hidden', !rp.active);
+  if (rp.active) {
+    $('#sr-title').textContent = rp.title;
+    $('#sr-why').textContent = rp.why;
+    $('#sr-how').textContent = rp.how;
+  }
 }
 
 function consumeEvents() {
@@ -190,6 +205,7 @@ function consumeEvents() {
       case 'pickup': beep(ev.kind === 'star' ? 1120 : 640, 0.04, 'triangle'); break;
       case 'portal': beep(420, 0.12, 'sine'); break;
       case 'phase': toast('♛ 阶段 ' + ev.phase + ' · 弹幕加速', 1800); beep(220, 0.2, 'sawtooth'); break;
+      case 'revive': toast(`♥ 相位复活 · 剩余 ${ev.left} 次`, 1800); beep(880, 0.12, 'triangle'); break;
       case 'defeat': finishRun(); break;
     }
   }
@@ -207,6 +223,7 @@ function finishRun() {
     if (s.dashes >= 50) grantAch('dash50');
     if (s.bursts >= 20) grantAch('burst20');
     if (difficulty === 'judgement' && sec >= 60) grantAch('judge60');
+    if (difficulty === 'singularity' && sec >= 60) grantAch('aiOnly60');
     if (engine.seenHearts.size >= 3) grantAch('hearts3');
     if (s.stars >= 50) grantAch('pickup50');
     persist();
@@ -321,8 +338,20 @@ $('#btn-battle-back').addEventListener('click', () => go('title'));
 $('#btn-retry').addEventListener('click', () => startRun());
 $('#btn-result-title').addEventListener('click', () => go('title'));
 $('#btn-observer').addEventListener('click', () => toggleObserverPanel());
+$('#btn-obs-spectacle').addEventListener('click', () => {
+  const msg = observer.applyPreset('spectacle');
+  save.spectacle = true; persist();
+  const already = engine && engine.diff.id === 'singularity';
+  if (!already) setDifficulty('singularity');
+  observer.syncEngine(engine, 0);
+  toggleObserverPanel(false);
+  toast('◉ ' + msg + (already ? ' · 正在观赏' : ' · 下一局进入极度困难'), 3000);
+  refreshObserverPanel();
+});
 $('#btn-observer-close').addEventListener('click', () => toggleObserverPanel(false));
-$('#btn-observer-disable').addEventListener('click', () => { observer.disable(); refreshObserverPanel(); toast('协议已关闭'); });
+$('#btn-observer-disable').addEventListener('click', () => {
+  observer.disable(); save.spectacle = false; persist(); refreshObserverPanel(); toast('协议已关闭');
+});
 $$('.obs-toggle, .obs-hero').forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.obs;
   observer.setFlag(k, !observer.flags[k]);
@@ -333,6 +362,7 @@ $$('.obs-toggle, .obs-hero').forEach(b => b.addEventListener('click', () => {
 }));
 $$('.obs-preset').forEach(b => b.addEventListener('click', () => {
   const msg = observer.applyPreset(b.dataset.preset);
+  if (b.dataset.preset === 'reset') { save.spectacle = false; persist(); }
   observer.syncEngine(engine, 0); refreshObserverPanel(); toast(msg);
 }));
 $$('.obs-pills').forEach(g => g.querySelectorAll('button').forEach(b => {
@@ -360,8 +390,9 @@ let last = performance.now(), acc = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  observer.tickReplay(dt);
   if (engine && currentScreen === 'battle' && !paused) {
-    acc += dt;
+    acc += dt * observer.replayTimeScale;
     let steps = 0;
     while (acc >= 1 / 60 && steps < 4) {
       if (engine.state === 'playing') {

@@ -362,6 +362,38 @@ try {
     return true;
   });
 
+  await check('极度困难 AI 观赏模式与人类躲不掉瞬间慢放解说', async () => {
+    assert.equal(await evalJS(`!!document.querySelector('#diff-pills button[data-diff="singularity"]')`), true);
+    await evalJS(`document.getElementById('btn-observer').click(); document.getElementById('btn-obs-spectacle').click()`);
+    const r = await evalJS(`(() => ({
+      diff: Starfall.store.get().settings.difficulty,
+      autoPilot: Starfall.observer.flags.autoPilot,
+      autoReplay: Starfall.observer.flags.autoReplay,
+      showDecision: Starfall.observer.flags.showDecision,
+      god: Starfall.observer.flags.god,
+    }))()`);
+    assert.equal(r.diff, 'singularity');
+    assert.equal(r.autoPilot, true);
+    assert.equal(r.autoReplay, true);
+    assert.equal(r.showDecision, true);
+    assert.equal(r.god, false);
+    await evalJS(`Starfall.observer.triggerReplay('全方向必中 · 微相位', '所有候选方向均会碰撞', 'AI 逐帧仿真并触发极限相位穿透')`);
+    await sleep(160);
+    const s = await evalJS(`(() => ({
+      active: Starfall.observer.replay.active,
+      scale: Starfall.observer.replayTimeScale,
+      banner: !document.getElementById('slow-replay').classList.contains('hidden'),
+      why: document.getElementById('sr-why').textContent,
+      how: document.getElementById('sr-how').textContent,
+    }))()`);
+    assert.equal(s.active, true);
+    assert.equal(s.scale, 0.22);
+    assert.equal(s.banner, true);
+    assert.ok(s.why.includes('碰撞') && s.how.includes('AI'));
+    await evalJS(`Starfall.observer.tickReplay(3); Starfall.observer.applyPreset('reset')`);
+    return true;
+  });
+
   await check('辅助局与正常存档严格隔离', async () => {
     const before = await evalJS(`({ dust: Starfall.store.get().dust, runs: Starfall.store.get().stats.runs, lb: Starfall.store.get().leaderboard.main.length, ach: Starfall.store.get().achievements.length })`);
     await evalJS(`Starfall.observer.setFlag('god', false); Starfall.engine.player.hp = 0; Starfall.stepManual(0.05, {})`);

@@ -145,6 +145,8 @@ function refreshObserverPanel() {
     });
   });
   document.querySelectorAll('.obs-preset').forEach(b => b.classList.remove('active'));
+  $('#btn-obs-spectacle').classList.toggle('on',
+    observer.flags.autoPilot && observer.flags.pathViz && observer.flags.showDecision && !observer.flags.god);
   $('#observer-status').textContent = assistStatusText();
 }
 $('#btn-obs-advanced').addEventListener('click', () => {
@@ -189,6 +191,20 @@ document.querySelectorAll('.obs-action').forEach(b => b.addEventListener('click'
   ui.toast('◈ ' + msg, 2000);
   refreshObserverPanel();
 }));
+$('#btn-obs-spectacle').addEventListener('click', () => {
+  const msg = observer.applyPreset('spectacle');
+  const already = engine && engine.difficulty === 'singularity';
+  if (!already) {
+    currentDifficulty = 'singularity';
+    onSettingChange('difficulty', currentDifficulty);
+    refreshChars();
+  }
+  speed = observer.flags.speed;
+  if (engine) observer.syncEngine(engine, 0);
+  toggleObserverPanel(false);
+  ui.toast('◉ ' + msg + (already ? ' · 正在观赏' : ' · 下一局进入极度困难'), 2800);
+  refreshObserverPanel();
+});
 $('#btn-observer-close').addEventListener('click', () => toggleObserverPanel());
 $('#btn-observer-disable').addEventListener('click', () => {
   observer.disable();
@@ -620,6 +636,16 @@ function consumeEvents() {
         vibrate(20);
         ui.toast('⛨ 相位应急护盾 · 脱离包围', 1400);
         break;
+      case 'shieldReflect':
+        sound.play('evolve');
+        vibrate([12, 18]);
+        ui.toast('◇ 护盾反冲 · 弹开近身弹幕', 1400);
+        break;
+      case 'revive':
+        sound.play('evolve');
+        vibrate([20, 30, 20]);
+        ui.toast(`♥ 相位复活 · 剩余 ${ev.left} 次`, 2000);
+        break;
       case 'shopRefund':
         ui.toast(`⚖ ${ev.reason}，已退还星尘`, 1800);
         break;
@@ -732,12 +758,13 @@ function frame(ts) {
   if (!engine || !running) return;
   renderer.updateFps(dt);
   ui.fps = renderer.fpsAvg;
+  observer.tickReplay(dt);
   tickAutoPick(dt);
   if (engine.hitStop > 0) {
     engine.hitStop = Math.max(0, engine.hitStop - dt);
   } else if (!paused && !observerPanelOpen && engine.state === 'playing') {
     if ((observer.flags.autoPilot || observer.flags.autoUlt) && engine.energy >= engine.maxEnergy && engine.ultCd <= 0) triggerUltimate();
-    acc += dt * speed;
+    acc += dt * observer.replayTimeScale * (observer.flags.slowMo ? 0.5 : speed);
     const step = 1 / 60;
     let n = 0;
     while (acc >= step && n < 8 && engine.state === 'playing') {
@@ -754,6 +781,17 @@ function frame(ts) {
     ui.updateHud(engine, speed, engine.player.dodgeCd / engine.player.dodgeMax);
     if (observerPanelOpen) refreshObserverPanel();
     else if (observer.flags.telemetry) refreshObserverPanel();
+    const dec = $('#ai-decision');
+    const showDec = observer.flags.showDecision && engine.state === 'playing' && !observer.replay.active;
+    dec.classList.toggle('hidden', !showDec);
+    if (showDec) dec.textContent = observer.decisionText(engine);
+    const sr = $('#slow-replay'), rp = observer.replay;
+    sr.classList.toggle('hidden', !rp.active);
+    if (rp.active) {
+      $('#sr-title').textContent = rp.title;
+      $('#sr-why').textContent = rp.why;
+      $('#sr-how').textContent = rp.how;
+    }
   }
 }
 

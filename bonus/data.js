@@ -28,6 +28,12 @@ export const DIFFICULTIES = [
     bulletSpeed: 1.5, density: 1.58, hitbox: 1.05, hp: 8, kr: 1.5,
     ramp: 1.7, skillCd: 1.25, scoreMult: 2.8, hint: false, mindRead: true, telegraph: 0.72,
   },
+  {
+    id: 'singularity', name: '极度困难', en: 'AI ONLY', icon: '◉', aiOnly: true,
+    desc: '只有 AI 才能完成 · 弹幕近乎无解 · 开启「AI 观赏模式」看它慢动作穿过死局',
+    bulletSpeed: 1.88, density: 2.0, hitbox: 1.05, hp: 5, kr: 2.0,
+    ramp: 2.2, skillCd: 1.35, scoreMult: 4.2, hint: false, mindRead: true, telegraph: 0.56,
+  },
 ];
 export const DIFFICULTY_MAP = Object.fromEntries(DIFFICULTIES.map(d => [d.id, d]));
 
@@ -60,11 +66,14 @@ export const ACHIEVEMENTS = [
   { id: 'hearts3',    name: '三色之心',   desc: '单局经历红/蓝/橙三种心形', icon: '◈' },
   { id: 'pickup50',   name: '星尘收集者', desc: '单局拾取 50 个星尘', icon: '✦' },
   { id: 'observer',   name: '协议解锁',   desc: '找到隐藏的观测者协议', icon: '◉' },
+  { id: 'aiOnly60',   name: 'AI 专属幸存', desc: '极度困难难度存活 60 秒', icon: '◉' },
 ];
 
 export const OBSERVER_PRESETS = {
   sightseeing: { name: '轻松观光', desc: '自动躲避 + 无敌 + 慢速 + 自动技能', flags: { autoPilot: true, god: true, autoSkill: true, slowTime: 0.45 } },
   practice:    { name: '背板练习', desc: '自动躲避 + 预测轨迹 + 安全热区 + 判定缩小', flags: { autoPilot: true, pathViz: true, safeViz: true, smallHit: true, autoSkill: true } },
   stress:      { name: '极限压测', desc: '自动躲避 + 2× 弹速 + 遥测', flags: { autoPilot: true, timeScale: 2, pathViz: true, telemetry: true, autoSkill: true } },
+  spectacle:   { name: 'AI 观赏', desc: '纯 AI 极限走位 + 轨迹/热区 + 中文解说 + 人类躲不掉瞬间慢放回放，不开无敌',
+    flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: true, autoSkill: true } },
   reset:       { name: '全部关闭', desc: '关闭所有辅助能力', flags: {} },
 };

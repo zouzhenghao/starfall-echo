@@ -422,5 +422,9 @@ export const DIFFICULTIES = [
   { id: 'nightmare', name: '噩梦', icon: '♛', desc: '最高难度 · 弹幕更密但留有缝隙 · 星尘 +65%',
     enemyHp: 1.58, enemyDmg: 1.3, enemySpeed: 1.04, bulletSpeed: 1.18, bulletDmg: 1.22, spawn: 1.12,
     bossHp: 1.72, bossDmg: 1.28, bossRate: 1.26, xp: 1.22, dust: 1.65, elite: 1.3, dodgeCd: 0.65, score: 1.8 },
+  { id: 'singularity', name: '极度困难', icon: '◈', aiOnly: true,
+    desc: '只有 AI 才能完成 · 极限弹幕与星王压制 · 打开观测者「AI 观赏模式」看它怎么躲',
+    enemyHp: 2.1, enemyDmg: 1.85, enemySpeed: 1.12, bulletSpeed: 1.38, bulletDmg: 1.62, spawn: 1.38,
+    bossHp: 2.25, bossDmg: 1.68, bossRate: 1.55, xp: 1.5, dust: 2.6, elite: 1.7, dodgeCd: 0.48, score: 3.2 },
 ];
 export const DIFFICULTY_MAP = Object.fromEntries(DIFFICULTIES.map(d => [d.id, d]));

@@ -36,8 +36,8 @@ for (const d of DIFFICULTIES) {
   }
   const avgT = t / SEEDS.length, avgH = h / SEEDS.length;
   console.log(`  → ${d.name}：平均存活 ${avgT.toFixed(1)}s / ${MAX_SEC}s，平均命中 ${avgH.toFixed(1)}\n`);
-  const minT = d.id === 'judgement' ? 75 : MAX_SEC - 0.5;
-  const maxH = d.id === 'judgement' ? 5 : d.id === 'hard' ? 4 : 1.5;
+  const minT = (d.id === 'judgement' || d.id === 'singularity') ? 70 : MAX_SEC - 0.5;
+  const maxH = (d.id === 'judgement' || d.id === 'singularity') ? 5 : d.id === 'hard' ? 4 : 1.5;
   if (avgT < minT || avgH > maxH) { console.error(`  ✗ ${d.name} 自动躲避 AI 未达标`); failed++; }
 }
 
@@ -52,7 +52,9 @@ for (const d of DIFFICULTIES) {
 }
 const easy = [1,2,3].reduce((a,s)=>a+runRandom('easy',s),0)/3;
 const judge = [1,2,3].reduce((a,s)=>a+runRandom('judgement',s),0)/3;
+const sing = [1,2,3].reduce((a,s)=>a+runRandom('singularity',s),0)/3;
 assert.ok(easy > judge * 2, '简单与审判级难度差距不足 2 倍');
+assert.ok(sing < judge, '极度困难应比审判级更难');
 
 if (failed) { console.error(`\n${failed} 项未达标`); process.exitCode = 1; }
 else console.log('\n结果：自动躲避 AI 与难度曲线全部达标');

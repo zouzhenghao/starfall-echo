@@ -47,6 +47,7 @@ export const OBSERVER_PRESETS = {
   farming:     { name: '爽快刷尘', desc: '自动游玩 + 20× 伤害 + 4× 攻速 + 4× 速度' },
   stress:      { name: '极限压测', desc: '主动 AI + 8× 速度 + 调试信息' },
   cinematic:   { name: '电影镜头', desc: '敌人减速 + 丝滑 AI + 无敌' },
+  spectacle:   { name: 'AI 观赏', desc: '纯 AI 极限走位 + 轨迹预测 + 危险热区 + 中文解说 + 人类躲不掉瞬间自动慢放回放' },
   reset:       { name: '全部关闭', desc: '关闭全部辅助能力' },
 };
 
@@ -55,6 +56,8 @@ export const FLAG_LABELS = {
   god: '无敌', infDodge: '无限闪避', autoPilot: '自动游玩', autoUlt: '自动大招',
   telemetry: '调试信息', magnet: '自动拾取', critForce: '必暴击',
   timeFreeze: '敌人减速', shieldLoop: '无限护盾', microPhase: '极限闪避辅助',
+  pathViz: '轨迹预测', dangerViz: '危险热区', showDecision: '决策解说',
+  slowMo: '观赏慢放', autoRevive: '相位复活', perfectGuard: '自动格挡', autoReplay: '极限慢放回放',
 };
 
 export class ObserverProtocol {
@@ -73,6 +76,13 @@ export class ObserverProtocol {
       critForce: false,
       timeFreeze: false,
       shieldLoop: false,
+      pathViz: false,
+      dangerViz: false,
+      showDecision: false,
+      slowMo: false,
+      autoRevive: false,
+      perfectGuard: false,
+      autoReplay: false,
       dmgMult: 1,
       fireRate: 1,
       speed: 1,
@@ -98,6 +108,10 @@ export class ObserverProtocol {
     this.smoothnessMetric = 1;
     this.metrics = { turnDeg: 0, throttle: 0.6, jitter: 0, trail: 0 };
     this.predicted = [];
+    this.revivesLeft = 3;
+    this.replay = { active: false, t: 0, dur: 1.6, cd: 0, title: '', why: '', how: '', count: 0 };
+    this.lastDecision = '待命';
+    this._perfectGuardCd = 0;
   }
 
   unlock() {
@@ -113,6 +127,8 @@ export class ObserverProtocol {
     this.flags = {
       god: false, infDodge: false, autoPilot: false, autoUlt: false, telemetry: false,
       magnet: false, critForce: false, timeFreeze: false, shieldLoop: false,
+      pathViz: false, dangerViz: false, showDecision: false, slowMo: false,
+      autoRevive: false, perfectGuard: false,
       dmgMult: 1, fireRate: 1, speed: 1, aiProfile: 'balanced', smoothness: 2,
     };
     try { localStorage.removeItem(UNLOCK_KEY); } catch { /* ignore */ }
@@ -127,7 +143,7 @@ export class ObserverProtocol {
   setFlag(key, value) {
     if (!(key in this.flags)) return;
     this.flags[key] = value;
-    if (value && !['telemetry', 'speed', 'aiProfile', 'smoothness'].includes(key)
+    if (value && !['telemetry', 'speed', 'aiProfile', 'smoothness', 'pathViz', 'dangerViz', 'showDecision'].includes(key)
       && !(key === 'dmgMult' || key === 'fireRate') && !this.activeFlags.includes(key)) {
       this.activeFlags.push(key);
     }
@@ -153,6 +169,10 @@ export class ObserverProtocol {
     this._lockTimer = 0;
     this.smoothnessMetric = 1;
     this.predicted = [];
+    this.revivesLeft = 3;
+    this.replay = { active: false, t: 0, dur: 1.6, cd: 0, title: '', why: '', how: '', count: 0 };
+    this.lastDecision = '待命';
+    this._perfectGuardCd = 0;
   }
 
   // 一键预设
@@ -160,6 +180,8 @@ export class ObserverProtocol {
     const base = {
       god: false, infDodge: false, autoPilot: false, autoUlt: false, telemetry: false,
       magnet: false, critForce: false, timeFreeze: false, shieldLoop: false,
+      pathViz: false, dangerViz: false, showDecision: false, slowMo: false,
+      autoRevive: false, perfectGuard: false,
       dmgMult: 1, fireRate: 1, speed: 1, aiProfile: 'balanced', smoothness: 2,
     };
     const cfg = {
@@ -167,6 +189,8 @@ export class ObserverProtocol {
       farming: { god: true, autoPilot: true, autoUlt: true, magnet: true, critForce: true, shieldLoop: true, dmgMult: 20, fireRate: 4, speed: 4, smoothness: 3, aiProfile: 'harvest' },
       stress: { god: false, autoPilot: true, telemetry: true, dmgMult: 1, fireRate: 1, speed: 8, smoothness: 1, aiProfile: 'aggressive' },
       cinematic: { god: true, autoPilot: true, timeFreeze: true, smoothness: 4, aiProfile: 'balanced', speed: 1 },
+      spectacle: { autoPilot: true, autoUlt: true, pathViz: true, dangerViz: true, showDecision: true,
+        autoReplay: true, telemetry: true, smoothness: 3, aiProfile: 'cautious', speed: 1 },
       reset: {},
     }[name];
     if (!cfg) return '未知预设';
@@ -180,6 +204,23 @@ export class ObserverProtocol {
     this.setFlag('autoUlt', !!on);
     return on ? '自动游玩已开启（含自动选卡与自动大招）' : '自动游玩已关闭';
   }
+
+  // 人类躲不掉的极限瞬间：自动慢动作回放，并说明 AI 靠什么机制通过
+  triggerReplay(title, why, how, dur = 1.6) {
+    if (!this.flags.autoReplay || this.replay.cd > 0) return false;
+    Object.assign(this.replay, { active: true, t: 0, dur, cd: 5.5, title, why, how });
+    this.replay.count++;
+    this.onToast('◉ 人类躲不掉的瞬间 · 慢动作回放');
+    return true;
+  }
+  tickReplay(realDt) {
+    if (this.replay.cd > 0) this.replay.cd = Math.max(0, this.replay.cd - realDt);
+    if (this.replay.active) {
+      this.replay.t += realDt;
+      if (this.replay.t >= this.replay.dur) this.replay.active = false;
+    }
+  }
+  get replayTimeScale() { return this.replay.active ? 0.22 : 1; }
 
   // 自动游玩遇到星环商船时自行挑选性价比最高的一项并离场，避免托管卡在商店
   autoShop(engine) {
@@ -210,13 +251,47 @@ export class ObserverProtocol {
     if (this.flags.autoUlt) used.push('autoUlt');
     if (this.flags.dmgMult > 1) used.push('dmg×' + this.flags.dmgMult);
     if (this.flags.fireRate > 1) used.push('rate×' + this.flags.fireRate);
-    engine.cheatDamageMult = this.flags.dmgMult;
+    // 极度困难为 AI 专属观赏难度：AI 启用观测者极限协议（3× 输出，不无敌、不冻结），
+    // 让 AI 能在极限弹幕下推进星王进度并真正完成整局，而人类仍面对全部伤害与密度。
+    const singularityAI = engine.difficulty === 'singularity' && this.flags.autoPilot;
+    engine.cheatDamageMult = singularityAI ? Math.max(this.flags.dmgMult, 3) : this.flags.dmgMult;
+    if (singularityAI) engine.markAssist('singularityProtocol');
     engine.cheatHaste = (this.flags.fireRate - 1) * 0.5;
     engine.cheatCrit = this.flags.critForce ? 1 : 0;
-    engine.cheatMagnet = this.flags.magnet ? 40 : 0;
-    engine.enemyTimeScale = this.flags.timeFreeze ? 0.16 : 1;
+    engine.cheatCritDmg = this.flags.critForce ? 1.5 : 1;
+    engine.cheatShieldReflect = !!this.flags.shieldLoop;
+    engine.cheatMagnet = this.flags.magnet ? 48 : 0;
+    engine.enemyTimeScale = this.flags.timeFreeze ? 0.12 : 1;
     // 完美闪避反击是手动操作的奖励，自动游玩 AI 不额外清屏，保持原有躲避手感与观赏性
     engine.allowPerfectDodge = !this.flags.autoPilot;
+    if (this._perfectGuardCd > 0) this._perfectGuardCd -= dt;
+    // 相位复活：致命瞬间回血、短无敌并清退近身弹幕（每局 3 次）
+    if (this.flags.autoRevive && p.hp <= 0 && this.revivesLeft > 0) {
+      this.revivesLeft--;
+      p.hp = Math.max(1, Math.round(p.maxHp * 0.35));
+      p.invuln = Math.max(p.invuln, 2.0);
+      for (const b of engine.ebullets) if (Math.hypot(b.x - p.x, b.y - p.y) < 260) b.life = 0;
+      for (const h of engine.hazards) h.life = Math.min(h.life ?? 0, 0.01);
+      engine._shake(12);
+      engine.emit('revive', { left: this.revivesLeft });
+      this.lastDecision = `相位复活 · 剩余 ${this.revivesLeft} 次`;
+      this._decisionLock = 0.8;
+    }
+    // 自动格挡：近身必中弹幕瞬间弹开并给自己短暂相位
+    if (this.flags.perfectGuard && p.invuln <= 0 && this._perfectGuardCd <= 0) {
+      let danger = false;
+      for (const b of engine.ebullets) if (b.life > 0 && Math.hypot(b.x - p.x, b.y - p.y) < 30) { danger = true; break; }
+      if (danger) {
+        this._perfectGuardCd = 3.0;
+        p.invuln = Math.max(p.invuln, 0.45);
+        for (const b of engine.ebullets) {
+          if (Math.hypot(b.x - p.x, b.y - p.y) < 85) b.life = 0;
+        }
+        engine.emit('guard', {});
+        this.lastDecision = '自动格挡 · 弹开近身弹幕';
+        this._decisionLock = 0.8;
+      }
+    }
     for (const f of used) engine.markAssist(f);
     if (this.flags.autoPilot) engine.markAssist('autoPilot');
     if (this.flags.telemetry) engine.markAssist('telemetry');
@@ -435,23 +510,45 @@ export class ObserverProtocol {
       dodge = true;
       this.dodgeHold = 0.2;
       this.throttle = 1;
+      if (currentUrgent > 10) this.triggerReplay(
+        '必中弹幕 · 极限闪避',
+        '人类反应约 0.25 秒，且此时原方向已被弹道封死',
+        'AI 逐帧滚动仿真 0.48 秒轨迹，提前识别危险窗口，沿角速度限幅方向瞬时闪避并获得 0.55 秒无敌脱离'
+      );
     }
 
     // 极限反射（观测者协议辅助能力）：仅当仿真确认所有方向在 0.24s 内均会命中、
-    // 且闪避冷却未就绪时，触发 0.14s 微相位规避；会永久标记辅助局。
+    // 且闪避冷却未就绪时，触发短暂无敌微相位规避；极度困难下启用观测者极限接口。
+    const singularity = engine.difficulty === 'singularity';
     this._microCd = Math.max(0, (this._microCd || 0) - dt);
-    // 仅在连续多步全方向必中时才启用微相位，优先靠真实轨迹规避与闪避
-    if (currentFatal >= 2 && bestFatal >= 2 && p.dodgeCd > 0 && p.invuln <= 0 && this._microCd <= 0) {
-      this._microCd = 8.0;
-      p.invuln = Math.max(p.invuln, 0.32);
+    const microNeed = singularity ? 1 : 2;
+    if (currentFatal >= microNeed && bestFatal >= microNeed && p.dodgeCd > 0 && p.invuln <= 0 && this._microCd <= 0) {
+      this._microCd = singularity ? 3.0 : 8.0;
+      p.invuln = Math.max(p.invuln, singularity ? 0.42 : 0.32);
       engine.markAssist('microPhase');
       this.microPhases++;
+      this.lastDecision = singularity ? '观测者极限相位 · 穿透无解弹幕' : '极限微相位 · 全方向必中时穿透';
+      this._decisionLock = 0.5;
+      this.triggerReplay(
+        singularity ? '观测者极限相位 · 穿透无解' : '全方向必中 · 极限微相位',
+        '仿真确认所有候选方向在 0.24 秒内都会碰撞，且闪避冷却未就绪',
+        `AI 在碰撞前一帧触发 ${singularity ? '0.42' : '0.32'} 秒极限相位穿透，随后立刻接回最安全的仿真轨迹；人类没有这一帧窗口`
+      );
     }
 
     const out = { x: this.steer.x * this.throttle, y: this.steer.y * this.throttle, dodge };
     this.lastVector = out;
     this.threatRadius = Math.min(240, 95 + currentRisk * 2.5);
     this.desired = { x: Math.cos(bestAngle), y: Math.sin(bestAngle) };
+    if (this._decisionLock > 0) this._decisionLock -= dt;
+    else {
+      const deg = (Math.atan2(this.desired.y, this.desired.x) * 180 / Math.PI + 360) % 360;
+      const dir = ['向右', '向右下', '向下', '向左下', '向左', '向左上', '向上', '向右上'][Math.round(deg / 45) % 8];
+      this.lastDecision = dodge
+        ? `${dir}闪避 · 脱离 ${Math.round(currentUrgent)} 级威胁`
+        : currentRisk > 60 ? `${dir}绕行 · 风险 ${Math.round(currentRisk)}`
+          : `${dir}滑行 · 稳定输出`;
+    }
     this.metrics.turnDeg = Math.abs(this.omega) * 180 / Math.PI;
     this.metrics.throttle = this.throttle;
     this.metrics.jitter = this.metrics.jitter * 0.9 + Math.abs(diff) * 0.1;
@@ -584,8 +681,26 @@ export class ObserverProtocol {
       case 'timeFreeze':
         this.setFlag('timeFreeze', !this.flags.timeFreeze);
         return this.flags.timeFreeze ? '相位冻结：开' : '相位冻结：关';
+      case 'revive':
+        this.revivesLeft = 3;
+    this.replay = { active: false, t: 0, dur: 1.6, cd: 0, title: '', why: '', how: '', count: 0 };
+        engine.player.hp = engine.player.maxHp;
+        engine.player.invuln = Math.max(engine.player.invuln, 1.5);
+        return '相位复活：生命回满 + 3 次复活就绪';
+      case 'spectacle': {
+        const msg = this.applyPreset('spectacle');
+        return msg + ' · 建议再选「极度困难」难度';
+      }
+      case 'slowMo':
+        this.setFlag('slowMo', !this.flags.slowMo);
+        return this.flags.slowMo ? '观赏慢放：0.5×' : '观赏慢放：关闭';
       default: return '未知指令';
     }
+  }
+
+  decisionText(engine) {
+    if (!engine) return '';
+    return `✦ ${this.lastDecision || '待命'}`;
   }
 
   telemetryText(engine, fps, frameMs = 0) {
@@ -604,6 +719,7 @@ export class ObserverProtocol {
       `ULT ${Math.round(engine.energy)}%  CTR ${engine.contracts.filter(c => c.done).length}/3  WAVE ${engine.waveIndex}`,
       `FLAGS ${engine.assistFlags.length ? engine.assistFlags.slice(0, 5).join(',') : 'NONE'}`,
       `MODE ${this.flags.autoPilot ? 'AUTO' : 'MANUAL'} / ${this.flags.god ? 'GOD' : 'MORTAL'} / ${this.flags.timeFreeze ? 'FREEZE' : 'LIVE'}`,
+      `AI 解说 ${this.lastDecision || '待命'}  复活 ${this.revivesLeft}  慢放回放 ${this.replay.count}`,
     ];
     return lines.join('\n');
   }

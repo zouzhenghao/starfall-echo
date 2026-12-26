@@ -16,7 +16,8 @@ console.log('=== 回响审判 · 躲避球 2.0 逻辑单测 ===');
 
 test('数据表与招式库规模', () => {
   assert.equal(VERSION, '2.0.0');
-  assert.equal(DIFFICULTIES.length, 4);
+  assert.equal(DIFFICULTIES.length, 5);
+  assert.equal(DIFFICULTY_MAP.singularity.aiOnly, true);
   assert.equal(Object.keys(HEART_MODES).length, 3);
   assert.equal(Object.keys(SKILLS).length, 2);
   assert.ok(Object.keys(PRIMITIVES).length >= 35, '原语应 >= 35');
@@ -31,6 +32,8 @@ test('难度曲线：简单友好、审判级极难', () => {
   assert.ok(e.hitbox < j.hitbox && e.ramp < j.ramp && e.hp >= 30 && j.hp <= 8);
   assert.equal(e.hint, true);
   assert.equal(j.telegraph < e.telegraph, true);
+  const s = DIFFICULTY_MAP.singularity;
+  assert.ok(s.bulletSpeed > j.bulletSpeed && s.density > j.density && s.hp < j.hp && s.ramp > j.ramp);
 });
 
 test('进入即开打：无剧情、无对话、无命令状态', () => {
@@ -172,6 +175,24 @@ test('相同种子与输入完全确定性', () => {
     return { phase: e.phase, hits: e.stats.hits, bullets: e.bullets.length, x: e.player.x.toFixed(3), score: e.scoreNow };
   };
   assert.deepEqual(run(), run());
+});
+
+test('极限慢放回放与 AI 通过机制解说', () => {
+  const obs = new ObserverProtocol();
+  const e = new DodgeEngine({ difficulty: 'singularity', seed: 42, observer: obs });
+  assert.ok(obs.applyPreset('spectacle').includes('AI 观赏'));
+  assert.equal(obs.flags.autoReplay, true);
+  assert.equal(obs.flags.showDecision, true);
+  assert.equal(obs.flags.god, false);
+  const ok = obs.triggerReplay('测试瞬间', '人类躲不掉', 'AI 用轨迹仿真与微相位通过');
+  assert.equal(ok, true);
+  assert.equal(obs.replay.active, true);
+  assert.equal(obs.replayTimeScale, 0.22);
+  assert.ok(obs.replay.why.includes('人类') && obs.replay.how.includes('AI'));
+  assert.ok(obs.decisionText().includes('✦'));
+  obs.tickReplay(2.0);
+  assert.equal(obs.replay.active, false);
+  assert.equal(obs.replayTimeScale, 1);
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

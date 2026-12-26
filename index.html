@@ -73,6 +73,7 @@
           <button data-diff="normal" class="active">◈ 标准</button>
           <button data-diff="hard">⚡ 困难</button>
           <button data-diff="nightmare">♛ 噩梦</button>
+          <button data-diff="singularity">◉ 极度困难</button>
         </div></div>
         <p id="diff-desc" class="diff-desc">平衡的成长与压力，适合首次远征</p>
       </div>
@@ -117,6 +118,13 @@
         </div>
         <div id="hud-assisted" class="hud-assisted hidden">⌁ 观测者辅助局 · 不计入排行与成就</div>
         <div id="telemetry-panel" class="telemetry-panel hidden"></div>
+        <div id="ai-decision" class="ai-decision hidden"></div>
+        <div id="slow-replay" class="slow-replay hidden">
+          <div class="sr-head">◉ 人类躲不掉的瞬间 · 慢动作回放 <b>0.22×</b></div>
+          <div id="sr-title" class="sr-title"></div>
+          <div class="sr-line"><span>为什么躲不掉：</span><em id="sr-why"></em></div>
+          <div class="sr-line"><span>AI 怎么通过：</span><em id="sr-how"></em></div>
+        </div>
         <div id="hud-boss" class="hud-boss hidden">
           <div class="boss-name"><span id="hud-boss-name">星王</span><span id="hud-boss-hp-text"></span></div>
           <div class="boss-bar"><div id="hud-boss-fill"></div></div>
@@ -186,7 +194,11 @@
             <span class="hero-txt"><strong>自动游玩 AI</strong><small>平滑走位 · 自动选卡 · 自动大招</small></span>
             <em>OFF</em>
           </button>
+          <button id="btn-obs-spectacle" class="obs-spectacle" title="锁定极度困难 + 纯 AI 极限走位 + 轨迹可视化 + 中文决策解说，不开无敌">
+            <span>◉</span><span><strong>AI 观赏模式</strong><small>极度困难 · 不开无敌 · 看 AI 如何极限走位</small></span><em>一键进入</em>
+          </button>
           <div class="obs-preset-row">
+            <button class="obs-preset" data-preset="spectacle" title="纯 AI + 轨迹可视化 + 决策解说 + 慢放，不无敌">◉ AI 观赏</button>
             <button class="obs-preset" data-preset="sightseeing" title="自动游玩 + 无敌 + 自动吸经验">◈ 无敌观光</button>
             <button class="obs-preset" data-preset="farming" title="自动游玩 + 高伤害 + 高攻速，快速刷星尘">✦ 爽快刷尘</button>
             <button class="obs-preset" data-preset="reset" title="关闭全部辅助能力">↺ 全部关闭</button>
@@ -203,8 +215,15 @@
               <button class="obs-toggle" data-obs="magnet" title="全屏自动吸取经验与星尘">⊕ 自动拾取 <em>OFF</em></button>
               <button class="obs-toggle" data-obs="critForce" title="所有攻击必定暴击">✧ 必暴击 <em>OFF</em></button>
               <button class="obs-toggle" data-obs="timeFreeze" title="敌人与弹幕大幅减速，自己速度不变">⌛ 敌人减速 <em>OFF</em></button>
-              <button class="obs-toggle" data-obs="shieldLoop" title="护盾始终保持充满">◇ 无限护盾 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="shieldLoop" title="护盾始终保持充满，破裂时反弹周围伤害">◇ 无限护盾 <em>OFF</em></button>
               <button class="obs-toggle" data-obs="telemetry" title="在画面上显示帧率、敌人数量等调试信息">▤ 调试信息 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="pathViz" title="显示 AI 规划轨迹与安全走廊">▤ 轨迹预测 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="dangerViz" title="高亮弹幕与接触危险区">◎ 危险热区 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="showDecision" title="用中文实时解说 AI 每一步在做什么">✦ AI 决策解说 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="slowMo" title="半速慢放，方便细看 AI 微操">⌛ 观赏慢放 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="autoRevive" title="致命伤时自动相位复活（每局 3 次）并清屏">♥ 相位复活 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="perfectGuard" title="自动格挡必中瞬间并弹开近身弹幕">◈ 自动格挡 <em>OFF</em></button>
+              <button class="obs-toggle" data-obs="autoReplay" title="人类躲不掉的瞬间自动慢放，并介绍 AI 靠什么机制通过">◉ 极限慢放解说 <em>OFF</em></button>
             </div>
           </div>
           <div class="observer-section">
@@ -261,6 +280,9 @@
               <button class="obs-action" data-action="dust">✦ 星尘 +1000</button>
               <button class="obs-action" data-action="heal">♥ 生命回满</button>
               <button class="obs-action" data-action="resetBuild">↺ 恢复初始构筑</button>
+              <button class="obs-action" data-action="revive">♥ 相位复活</button>
+              <button class="obs-action" data-action="spectacle">◉ 切换观赏模式</button>
+              <button class="obs-action" data-action="slowMo">⌛ 慢放切换</button>
             </div>
           </div>
         </div>

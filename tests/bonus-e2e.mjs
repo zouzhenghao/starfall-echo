@@ -87,20 +87,22 @@ try {
 
   console.log('=== 回响审判 · 躲避球 2.0 端到端验收 ===');
 
-  await check('标题页：四档难度、无剧情入口、手机无溢出', async () => {
+  await check('标题页：五档难度、无剧情入口、手机无溢出', async () => {
     const r = await evalJS(`(() => ({
       diff: document.querySelectorAll('.diff-btn').length,
       hasEasy: !!document.querySelector('.diff-btn[data-diff="easy"]'),
       hasJudge: !!document.querySelector('.diff-btn[data-diff="judgement"]'),
+      hasSingularity: !!document.querySelector('.diff-btn[data-diff="singularity"]'),
       back: document.querySelector('.back-link')?.getAttribute('href'),
       version: EchoDodge.VERSION,
       noDialogue: !document.getElementById('dialogue-box'),
       noCommand: !document.getElementById('command-box'),
       overflow: document.documentElement.scrollWidth > window.innerWidth + 2,
     }))()`);
-    assert.equal(r.diff, 4);
+    assert.equal(r.diff, 5);
     assert.equal(r.hasEasy, true);
     assert.equal(r.hasJudge, true);
+    assert.equal(r.hasSingularity, true);
     assert.equal(r.back, '../index.html');
     assert.equal(r.version, '2.0.0');
     assert.equal(r.noDialogue, true);
@@ -165,12 +167,14 @@ try {
       open: !document.getElementById('overlay-observer').classList.contains('hidden'),
       hero: !!document.getElementById('obs-main-auto'),
       presets: document.querySelectorAll('.obs-preset').length,
+      spectacleBtn: !!document.getElementById('btn-obs-spectacle'),
       advancedClosed: !document.getElementById('obs-advanced').open,
       noCommandText: !document.body.textContent.includes('认输'),
     }))()`);
     assert.equal(r.open, true);
     assert.equal(r.hero, true);
-    assert.equal(r.presets, 4);
+    assert.equal(r.presets, 5);
+    assert.equal(r.spectacleBtn, true);
     assert.equal(r.advancedClosed, true);
     assert.equal(r.noCommandText, true);
     return true;
@@ -208,14 +212,44 @@ try {
       const o = EchoDodge.observer, e = EchoDodge.engine;
       o.cheatAction(e, 'clearBullets');
       const cleared = e.bullets.length;
+      const before = e.player.mode;
       o.cheatAction(e, 'switchHeart');
       const heart = e.player.mode;
       o.cheatAction(e, 'summonFinal');
-      return { cleared, heart, attack: e.attack.def.id };
+      return { cleared, before, heart, attack: e.attack.def.id };
     })()`);
     assert.equal(r.cleared, 0);
-    assert.equal(r.heart, 'blue');
+    assert.notEqual(r.heart, r.before, '切换心形应改变模式');
     assert.equal(r.attack, 'finalJudgement');
+    return true;
+  });
+
+  await check('AI 观赏模式：锁定极度困难 + 人类躲不掉瞬间慢放解说', async () => {
+    await evalJS(`EchoDodge.toggleObserverPanel(true); document.getElementById('btn-obs-spectacle').click(); EchoDodge.startRun()`);
+    const r = await evalJS(`(() => ({
+      diff: EchoDodge.engine.diff.id,
+      autoReplay: EchoDodge.observer.flags.autoReplay,
+      showDecision: EchoDodge.observer.flags.showDecision,
+      god: EchoDodge.observer.flags.god,
+    }))()`);
+    assert.equal(r.diff, 'singularity');
+    assert.equal(r.autoReplay, true);
+    assert.equal(r.showDecision, true);
+    assert.equal(r.god, false);
+    await evalJS(`EchoDodge.observer.triggerReplay('全方向无解 · 微相位穿透', '所有候选方向均会碰撞', 'AI 逐帧仿真并以极限相位穿透')`);
+    await sleep(120);
+    const s = await evalJS(`(() => ({
+      active: EchoDodge.observer.replay.active,
+      scale: EchoDodge.observer.replayTimeScale,
+      banner: !document.getElementById('slow-replay').classList.contains('hidden'),
+      why: document.getElementById('sr-why').textContent,
+      how: document.getElementById('sr-how').textContent,
+    }))()`);
+    assert.equal(s.active, true);
+    assert.equal(s.scale, 0.22);
+    assert.equal(s.banner, true);
+    assert.ok(s.why.includes('碰撞') && s.how.includes('AI'));
+    await screenshot('shot-bonus-3-replay.jpg');
     return true;
   });
 

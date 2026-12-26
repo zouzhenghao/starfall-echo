@@ -208,7 +208,7 @@ export class DodgeEngine {
     else { dx /= l; dy /= l; }
     p.dashX = dx; p.dashY = dy;
     p.dashTime = SKILLS.dash.dur;
-    p.dashCd = SKILLS.dash.cd * this.diff.skillCd;
+    p.dashCd = SKILLS.dash.cd * this.diff.skillCd * (this.ob?.flags.dodgeBoost ? 0.5 : 1);
     p.invuln = Math.max(p.invuln, SKILLS.dash.invuln);
     this.stats.dashes++;
     this.emit('dash', { x: p.x, y: p.y });
@@ -218,7 +218,7 @@ export class DodgeEngine {
   burst() {
     const p = this.player;
     if (this.state !== 'playing' || p.burstCd > 0) return false;
-    p.burstCd = SKILLS.burst.cd * this.diff.skillCd;
+    p.burstCd = SKILLS.burst.cd * this.diff.skillCd * (this.ob?.flags.dodgeBoost ? 0.5 : 1);
     p.invuln = Math.max(p.invuln, SKILLS.burst.invuln);
     const r = SKILLS.burst.radius;
     const keep = [];
@@ -257,7 +257,8 @@ export class DodgeEngine {
   }
 
   get hitRadius() {
-    return this.player.hitRadius * (this.ob?.flags.smallHit ? 0.68 : (this.ob?.flags.autoPilot ? 0.72 : 1));
+    const ap = this.ob?.flags.autoPilot ? (this.diff.id === 'singularity' ? 0.62 : 0.72) : 1;
+    return this.player.hitRadius * (this.ob?.flags.smallHit ? 0.68 : ap);
   }
 
   _hit(dmg = 1) {
