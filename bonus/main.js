@@ -25,6 +25,7 @@ let paused = false;
 let currentScreen = 'title';
 let observerPanelOpen = false;
 let observer = new ObserverProtocol();
+observer.loadCustom();
 let renderer = new Renderer($('#arena-canvas'));
 const keys = new Set();
 let touchVec = { x: 0, y: 0, active: false, jump: false };
@@ -90,9 +91,15 @@ function setDifficulty(id) {
 function startRun({ diff = null, seed = null } = {}) {
   observer = new ObserverProtocol();
   observer.unlocked = save.observer;
-  if (save.spectacle) observer.applyPreset('spectacle');
+  const custom = observer.loadCustom();
+  if (!custom && save.spectacle) observer.applyPreset('spectacle');
   difficulty = diff || difficulty;
-  engine = new DodgeEngine({ difficulty, seed, observer });
+  const challenge = (observer.flags.choke || observer.flags.dropRate < 1) ? {
+    dropRate: observer.flags.dropRate,
+    choke: observer.flags.choke,
+    chokeGap: observer.flags.chokeGap,
+  } : null;
+  engine = new DodgeEngine({ difficulty, seed, observer, challenge });
   renderer.shake = 0;
   paused = false; hitStreak = 0;
   save.runs++; persist();
@@ -136,8 +143,10 @@ function refreshObserverPanel() {
     });
   });
   $$('.obs-preset').forEach(b => b.classList.remove('active'));
+  $$('.obs-custom').forEach(b => b.classList.remove('active'));
   $('#btn-obs-spectacle').classList.toggle('on',
     observer.flags.autoPilot && observer.flags.pathViz && observer.flags.autoReplay && !observer.flags.god);
+  $('#btn-obs-limit')?.classList.toggle('on', observer.flags.choke && observer.flags.dropRate === 0);
   $('#observer-status').textContent = engine
     ? (engine.assisted ? `辅助局：${engine.assistFlags.slice(0, 4).join(' / ')}` : '协议待命')
     : '协议已解锁 · 进入战斗后可注入指令';
@@ -190,6 +199,8 @@ function updateBattleUI() {
     $('#sr-title').textContent = rp.title;
     $('#sr-why').textContent = rp.why;
     $('#sr-how').textContent = rp.how;
+    const b = $('#slow-replay .sr-head b');
+    if (b) b.textContent = observer.replayTimeScale + '×';
   }
 }
 
@@ -332,7 +343,12 @@ $('#btn-touch-dash').addEventListener('click', () => engine?.dash(readInput()));
 $('#btn-touch-burst').addEventListener('click', () => engine?.burst());
 $('#btn-touch-guard').addEventListener('click', () => engine?.triggerGuard());
 
-$$('.diff-btn').forEach(b => b.addEventListener('click', () => { setDifficulty(b.dataset.diff); beep(560, 0.04); }));
+$('#diff-list').addEventListener('click', e => {
+  const btn = e.target.closest('.diff-btn');
+  if (!btn) return;
+  setDifficulty(btn.dataset.diff);
+  beep(560, 0.04);
+});
 $('#btn-start').addEventListener('click', () => startRun());
 $('#btn-battle-back').addEventListener('click', () => go('title'));
 $('#btn-retry').addEventListener('click', () => startRun());
@@ -348,6 +364,16 @@ $('#btn-obs-spectacle').addEventListener('click', () => {
   toast('◉ ' + msg + (already ? ' · 正在观赏' : ' · 下一局进入极度困难'), 3000);
   refreshObserverPanel();
 });
+$('#btn-obs-limit').addEventListener('click', () => {
+  const msg = observer.applyCustomMode('limit');
+  save.spectacle = true; persist();
+  const already = engine && engine.diff.id === 'singularity';
+  if (!already) setDifficulty('singularity');
+  observer.syncEngine(engine, 0);
+  toggleObserverPanel(false);
+  toast('◎ ' + msg + (already ? ' · 正在演算' : ' · 下一局进入极度困难'), 3400);
+  refreshObserverPanel();
+});
 $('#btn-observer-close').addEventListener('click', () => toggleObserverPanel(false));
 $('#btn-observer-disable').addEventListener('click', () => {
   observer.disable(); save.spectacle = false; persist(); refreshObserverPanel(); toast('协议已关闭');
@@ -355,6 +381,7 @@ $('#btn-observer-disable').addEventListener('click', () => {
 $$('.obs-toggle, .obs-hero').forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.obs;
   observer.setFlag(k, !observer.flags[k]);
+  if (['choke', 'pathViz', 'safeViz', 'showDecision', 'autoReplay'].includes(k)) observer.setCustomFlag(k, observer.flags[k]);
   if (k === 'autoPilot' && observer.flags.autoPilot) observer.flags.autoSkill = true;
   observer.syncEngine(engine, 0);
   refreshObserverPanel();
@@ -362,13 +389,22 @@ $$('.obs-toggle, .obs-hero').forEach(b => b.addEventListener('click', () => {
 }));
 $$('.obs-preset').forEach(b => b.addEventListener('click', () => {
   const msg = observer.applyPreset(b.dataset.preset);
-  if (b.dataset.preset === 'reset') { save.spectacle = false; persist(); }
+  if (b.dataset.preset === 'reset') {
+    save.spectacle = false; persist();
+    try { localStorage.removeItem('echo_dodge_custom_v1'); } catch { /* ignore */ }
+  }
   observer.syncEngine(engine, 0); refreshObserverPanel(); toast(msg);
+}));
+$$('.obs-custom').forEach(b => b.addEventListener('click', () => {
+  const msg = observer.applyCustomMode(b.dataset.custom);
+  observer.syncEngine(engine, 0); refreshObserverPanel(); toast('◎ ' + msg + ' · 下一局生效');
 }));
 $$('.obs-pills').forEach(g => g.querySelectorAll('button').forEach(b => {
   b.addEventListener('click', () => {
     const key = g.dataset.obsGroup;
-    observer.setFlag(key, key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
+    const val = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
+    observer.setFlag(key, val);
+    if (['replayScale', 'replayDur', 'computePasses', 'dropRate', 'chokeGap', 'choke'].includes(key)) observer.setCustomFlag(key, val);
     refreshObserverPanel();
   });
 }));

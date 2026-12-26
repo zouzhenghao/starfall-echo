@@ -3,7 +3,7 @@
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
   ENEMIES, BOSSES, BIOMES, EVENTS, SYNERGIES, SYNERGY_MAP, BOONS, AFFIXES,
-  ULTIMATES, COMBO_RANKS, CONTRACTS, LORE_MAP, SHIP_OFFERS, DIFFICULTIES, DIFFICULTY_MAP, EVENT_CHOICES, CHASER_SPEED_RATIO,
+  ULTIMATES, COMBO_RANKS, CONTRACTS, LORE_MAP, SHIP_OFFERS, DIFFICULTIES, DIFFICULTY_MAP, EVENT_CHOICES, CHASER_SPEED_RATIO, CHALLENGE_MODES,
 } from './data.js';
 import { RNG, dailySeed, dailyKey } from './rng.js';
 import { talentBonuses } from './storage.js';
@@ -42,7 +42,7 @@ class SpatialGrid {
 }
 
 export class GameEngine {
-  constructor({ mode = 'main', charId = 'ranger', seed = null, save = null, difficulty = null } = {}) {
+  constructor({ mode = 'main', charId = 'ranger', seed = null, save = null, difficulty = null, challenge = null } = {}) {
     this.mode = mode;
     this.difficulty = difficulty || save?.settings?.difficulty || 'normal';
     this.diff = DIFFICULTY_MAP[this.difficulty] || DIFFICULTIES[0];
@@ -51,6 +51,12 @@ export class GameEngine {
     this.rng = new RNG(this.seed);
     this.dailyKey = mode === 'daily' ? dailyKey() : null;
     this.save = save;
+    // AI 极限挑战：可为预设 id 或自定义参数对象；常规局保持全 1 / 关闭
+    const baseCh = CHALLENGE_MODES.standard;
+    const cfg = typeof challenge === 'string' ? CHALLENGE_MODES[challenge] : challenge;
+    this.challenge = { ...baseCh, ...(cfg && typeof cfg === 'object' ? cfg : {}) };
+    this.chokeTimer = this.challenge.chokePeriod * 0.55;
+    this.chokeCount = 0;
     const bonus = save ? talentBonuses(save) : { hp: 0, damage: 0, move: 0, pickup: 0, luck: 0, regen: 0, reroll: 0, shield: 0 };
 
     this.time = 0;
@@ -138,6 +144,7 @@ export class GameEngine {
       noHit3: true, hitAt: Infinity, ults: 0, fevers: 0,
       exposures: 0, hitsTaken: 0, bulletExposures: 0, bulletHits: 0, contactExposures: 0, contactHits: 0,
       threatWindows: 0, threatFailures: 0, perfectDodges: 0, eventChoices: 0, guards: 0,
+      blockades: 0, blockadePassed: 0, blockadeHits: 0,
     };
 
     this.enemies = [];
@@ -160,6 +167,15 @@ export class GameEngine {
     this._gridDirty = true;
     this._damageMap = new Map(); // 轨道/光环武器对每个敌人的命中冷却
     this.vortexes = [];
+  }
+
+  // 道具掉落统一入口：AI 极限挑战下按 dropRate 大幅削减甚至归零
+  _drop(o) {
+    const rate = clamp(this.challenge.dropRate ?? 1, 0, 1);
+    if (rate <= 0) return false;
+    if (rate < 1 && !this.rng.chance(rate)) return false;
+    this.drops.push(o);
+    return true;
   }
 
   _markThreat() {
@@ -261,6 +277,7 @@ export class GameEngine {
     this._updateEnemyBullets(dt);
     this._updateVortexes(dt);
     this._updateHazards(dt);
+    this._updateBlockade(dt);
     this._updateTurrets(dt);
     this._updateDrops(dt);
     this._updateSupplyPod(dt);
@@ -342,7 +359,7 @@ export class GameEngine {
     if (this.shipTimer <= 0) {
       this.shipTimer = 150;
       const a = this.rng.range(0, Math.PI * 2), d = this.rng.range(110, 190);
-      this.drops.push({
+      this._drop({
         x: this.player.x + Math.cos(a) * d, y: this.player.y + Math.sin(a) * d,
         kind: 'ship', value: 0, radius: 17, phase: 0, life: 32,
       });
@@ -360,7 +377,7 @@ export class GameEngine {
     if (this.podTimer <= 0) {
       this.podTimer = 75;
       const a = this.rng.range(0, Math.PI * 2), d = this.rng.range(120, 220);
-      this.drops.push({
+      this._drop({
         x: this.player.x + Math.cos(a) * d, y: this.player.y + Math.sin(a) * d,
         kind: 'pod', value: 25, radius: 15, phase: 0, life: 26,
       });
@@ -495,6 +512,7 @@ export class GameEngine {
       this.spawnAcc += c.skipTime * 0.6 * this.diff.spawn;
     }
     this.stats.eventChoices++;
+    this.eventChoiceTimer = 105; // 选完必须重置，否则下一帧会反复触发奇遇卡死流程
     this.eventChoices = [];
     this.eventChoiceDef = null;
     this.state = 'playing';
@@ -1252,19 +1270,19 @@ export class GameEngine {
 
     const dustMul = (this.activeEvent?.id === 'gold' ? 1.6 : 1) * (this.activeEvent?.id === 'eclipse' ? 2 : 1) * this.diff.dust;
     const dustVal = (e.isBoss ? 45 : e.elite ? 8 : this.rng.chance(0.16) ? 1 : 0) * dustMul;
-    if (dustVal > 0) this.drops.push({ x: e.x, y: e.y, kind: 'dust', value: dustVal, radius: 7, phase: this.rng.range(0, 6) });
+    if (dustVal > 0) this._drop({ x: e.x, y: e.y, kind: 'dust', value: dustVal, radius: 7, phase: this.rng.range(0, 6) });
 
     // 经验晶体（合并价值减少实体数）
     const xpChunks = e.isBoss ? 8 : e.elite ? 3 : 1;
     for (let i = 0; i < xpChunks; i++) {
-      this.drops.push({
+      this._drop({
         x: e.x + this.rng.range(-14, 14), y: e.y + this.rng.range(-14, 14),
         kind: 'xp', value: Math.max(1, Math.round(e.xp / xpChunks)), radius: 5,
         phase: this.rng.range(0, 6),
       });
     }
     if (e.isBoss || e.elite) {
-      this.drops.push({ x: e.x + 18, y: e.y, kind: 'heal', value: e.isBoss ? 30 : 8, radius: 8, phase: 0 });
+      this._drop({ x: e.x + 18, y: e.y, kind: 'heal', value: e.isBoss ? 30 : 8, radius: 8, phase: 0 });
       this.effects.push({ kind: 'explosion', x: e.x, y: e.y, radius: e.radius * 3.2, color: e.color, life: 0.45, maxLife: 0.45 });
       this._shake(e.isBoss ? 14 : 6);
     } else {
@@ -1710,6 +1728,64 @@ export class GameEngine {
     this.hazards = alive;
   }
 
+  // 唯一突破点：全屏封锁幕只留 1 个移动的窄缺口，穿过才能继续。
+  // 缺口位置按固定速度推进，AI 可预测，人类在高速弹幕下几乎无法反应。
+  _updateBlockade(dt) {
+    const ch = this.challenge;
+    if (!ch || !ch.choke) return;
+    const p = this.player;
+    const scale = this.enemyTimeScale || 1;
+    this.chokeTimer -= dt;
+    if (this.chokeTimer <= 0 && !this.hazards.some(h => h.kind === 'blockade')) {
+      this.chokeTimer = ch.chokePeriod ?? 22;
+      this.chokeCount++;
+      const axis = this.chokeCount % 2 === 1 ? 'v' : 'h';
+      const dir = this.chokeCount % 4 <= 2 ? 1 : -1;
+      const alongNow = axis === 'v' ? p.y : p.x;
+      const perpNow = axis === 'v' ? p.x : p.y;
+      const gapStart = alongNow + this.rng.range(-110, 110);
+      const b = {
+        kind: 'blockade', id: this.nextId++, axis, dir,
+        pos: perpNow - dir * (axis === 'v' ? 230 : 175),
+        gap: gapStart, gapDir: gapStart >= alongNow ? -1 : 1,
+        gapWidth: clamp(ch.chokeGap ?? 44, 28, 140),
+        speed: ch.chokeSpeed ?? 210,
+        gapSpeed: ch.gapSpeed ?? 130,
+        warn: 0.95, active: 1.7, t: 0,
+        damage: Math.max(8, Math.round(p.maxHp * 0.55)),
+        life: 4, maxLife: 4, hit: false, passed: false,
+      };
+      this.hazards.push(b);
+      this.stats.blockades++;
+      this.emit('blockade', { axis: b.axis, gapWidth: b.gapWidth, count: this.chokeCount });
+    }
+    for (const h of this.hazards) {
+      if (h.kind !== 'blockade') continue;
+      h.t += dt * scale;
+      const active = h.t >= h.warn;
+      h.gap += h.gapDir * h.gapSpeed * (active ? 1 : 0.35) * dt * scale;
+      if (active) h.pos += h.dir * h.speed * dt * scale;
+      const perp = h.axis === 'v' ? p.x : p.y;
+      const along = h.axis === 'v' ? p.y : p.x;
+      if (active && !h.hit && Math.abs(perp - h.pos) <= 10 + p.radius) {
+        const half = Math.max(6, h.gapWidth / 2 - p.radius * 0.35);
+        if (Math.abs(along - h.gap) > half) {
+          h.hit = true;
+          this._markThreat();
+          if (this._hurtPlayer(h.damage)) this.stats.blockadeHits++;
+          this.emit('blockadeHit', { gapWidth: h.gapWidth });
+        }
+      }
+      if (active && !h.passed && !h.hit
+        && (h.dir > 0 ? perp >= h.pos + 10 + p.radius : perp <= h.pos - 10 - p.radius)) {
+        h.passed = true;
+        this.stats.blockadePassed++;
+        this.emit('blockadePassed', { count: this.stats.blockadePassed });
+      }
+    }
+    this.hazards = this.hazards.filter(h => h.kind !== 'blockade' || h.t < h.warn + h.active);
+  }
+
   _updateDrops(dt) {
     const p = this.player;
     const pr = this.pickupRadius;
@@ -2069,6 +2145,9 @@ export class GameEngine {
       loreUnlocked: [...this.loreUnlocked],
       perfectDodges: this.stats.perfectDodges,
       eventChoices: this.stats.eventChoices,
+      blockades: this.stats.blockades,
+      blockadePassed: this.stats.blockadePassed,
+      blockadeHits: this.stats.blockadeHits,
       comboRank: this.comboRank,
       assisted: this.assisted,
       assistFlags: [...this.assistFlags],

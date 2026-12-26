@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
@@ -83,7 +83,12 @@ try {
   await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await send('Page.navigate', { url: baseUrl });
-  await sleep(600);
+  for (let i = 0; i < 60; i++) {
+    const ready = await evalJS(`Boolean(window.EchoDodge && document.querySelectorAll('.diff-btn').length === 5)`).catch(() => false);
+    if (ready) break;
+    await sleep(100);
+  }
+  await sleep(200);
 
   console.log('=== 回响审判 · 躲避球 2.0 端到端验收 ===');
 
@@ -104,11 +109,37 @@ try {
     assert.equal(r.hasJudge, true);
     assert.equal(r.hasSingularity, true);
     assert.equal(r.back, '../index.html');
-    assert.equal(r.version, '2.0.0');
+    assert.equal(r.version, '2.2.0');
     assert.equal(r.noDialogue, true);
     assert.equal(r.noCommand, true);
     assert.equal(r.overflow, false);
     await screenshot('shot-bonus-2-title.jpg');
+    return true;
+  });
+
+  await check('难度按钮连续点击均生效（事件委托回归）', async () => {
+    const r = await evalJS(`(() => {
+      const seq = ['easy', 'hard', 'singularity', 'normal', 'judgement'];
+      const got = [];
+      for (const id of seq) {
+        document.querySelector('.diff-btn[data-diff="' + id + '"]').click();
+        got.push({
+          id,
+          active: document.querySelector('.diff-btn.active')?.dataset.diff,
+          desc: document.getElementById('diff-desc').textContent.length > 0,
+        });
+      }
+      document.querySelector('.diff-btn[data-diff="hard"]').click();
+      document.getElementById('btn-start').click();
+      const runDiff = EchoDodge.engine.diff.id;
+      EchoDodge.go('title');
+      return { got, runDiff };
+    })()`);
+    for (const g of r.got) {
+      assert.equal(g.active, g.id, `点击 ${g.id} 后应高亮 ${g.id}`);
+      assert.equal(g.desc, true);
+    }
+    assert.equal(r.runDiff, 'hard', '开局难度应与最后一次点击一致');
     return true;
   });
 
@@ -236,7 +267,7 @@ try {
     assert.equal(r.autoReplay, true);
     assert.equal(r.showDecision, true);
     assert.equal(r.god, false);
-    await evalJS(`EchoDodge.observer.triggerReplay('全方向无解 · 微相位穿透', '所有候选方向均会碰撞', 'AI 逐帧仿真并以极限相位穿透')`);
+    await evalJS(`(() => { const o=EchoDodge.observer; o.replay.active=false; o.replay.cd=0; o.triggerReplay('全方向无解 · 微相位穿透', '所有候选方向均会碰撞', 'AI 逐帧仿真并以极限相位穿透'); })()`);
     await sleep(120);
     const s = await evalJS(`(() => ({
       active: EchoDodge.observer.replay.active,
@@ -246,10 +277,37 @@ try {
       how: document.getElementById('sr-how').textContent,
     }))()`);
     assert.equal(s.active, true);
-    assert.equal(s.scale, 0.22);
+    assert.equal(s.scale, 0.06);
     assert.equal(s.banner, true);
     assert.ok(s.why.includes('碰撞') && s.how.includes('AI'));
     await screenshot('shot-bonus-3-replay.jpg');
+    return true;
+  });
+
+  await check('自定义模式：轨迹开关、慢放倍速、演算轮数与 AI 极限演算', async () => {
+    await evalJS(`EchoDodge.toggleObserverPanel(true)`);
+    await evalJS(`document.querySelector('.obs-custom[data-custom="pure"]').click()`);
+    let r = await evalJS(`(() => ({ path: EchoDodge.observer.flags.pathViz, safe: EchoDodge.observer.flags.safeViz,
+      choke: EchoDodge.observer.flags.choke, custom: document.querySelectorAll('.obs-custom').length }))()`);
+    assert.equal(r.path, false, '纯享模式应关闭轨迹');
+    assert.equal(r.safe, false, '纯享模式应关闭热区');
+    assert.equal(r.choke, true);
+    assert.equal(r.custom, 4);
+    await evalJS(`document.querySelector('.obs-pills[data-obs-group="replayScale"] button[data-val="0.04"]').click()`);
+    await evalJS(`document.querySelector('.obs-pills[data-obs-group="computePasses"] button[data-val="8"]').click()`);
+    assert.equal(await evalJS(`EchoDodge.observer.flags.replayScale`), 0.04);
+    assert.equal(await evalJS(`EchoDodge.observer.flags.computePasses`), 8);
+    await evalJS(`document.getElementById('btn-observer-close').click(); document.getElementById('btn-obs-spectacle').click()`);
+    await evalJS(`EchoDodge.startRun()`);
+    r = await evalJS(`(() => ({ diff: EchoDodge.engine.diff.id, drop: EchoDodge.engine.challenge.dropRate,
+      choke: EchoDodge.engine.challenge.choke, path: EchoDodge.observer.flags.pathViz }))()`);
+    await evalJS(`EchoDodge.toggleObserverPanel(true); document.getElementById('btn-obs-limit').click(); EchoDodge.startRun()`);
+    const lim = await evalJS(`(() => ({ drop: EchoDodge.engine.challenge.dropRate, choke: EchoDodge.engine.challenge.choke,
+      pass: EchoDodge.observer.flags.computePasses, scale: EchoDodge.observer.flags.replayScale }))()`);
+    assert.equal(lim.drop, 0);
+    assert.equal(lim.choke, true);
+    assert.equal(lim.pass, 6);
+    assert.equal(lim.scale, 0.04);
     return true;
   });
 
@@ -273,6 +331,7 @@ try {
   console.log(`\n结果：${passed} 项全部通过 · 控制台 0 错误`);
 } finally {
   try { ws?.close(); } catch {}
+  if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(chrome.pid)], { stdio: 'ignore' });
   chrome.kill('SIGKILL');
   server.close();
   try { fs.rmSync(userDir, { recursive: true, force: true }); } catch {}

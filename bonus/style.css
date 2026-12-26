@@ -77,9 +77,9 @@ body { user-select: none; }
 #arena-canvas { width: 100%; display: block; aspect-ratio: 360 / 216; }
 .telemetry { position: absolute; top: 6px; right: 8px; font-size: 8px; line-height: 1.4; color: var(--mint);
   background: rgba(0,0,0,.55); padding: 3px 5px; white-space: pre; pointer-events: none; text-align: right; }
-.ai-decision { position: absolute; left: 8px; bottom: 6px; font-size: 9px; font-weight: bold; color: #b8ffe2;
-  background: rgba(6, 26, 28, .82); border: 1px solid rgba(142,245,194,.5); border-radius: 999px;
-  padding: 2px 8px; pointer-events: none; }
+.ai-decision { position: absolute; left: 8px; bottom: 6px; max-width: 78%; font-size: 9px; font-weight: bold; color: #b8ffe2;
+  background: rgba(6, 26, 28, .82); border: 1px solid rgba(142,245,194,.5); border-radius: 6px;
+  padding: 2px 8px; white-space: pre-line; line-height: 1.45; pointer-events: none; }
 .slow-replay { position: relative; width: 100%; margin: 8px 0; z-index: 8;
   background: rgba(6, 12, 28, .94); border: 1px solid rgba(255, 203, 107, .8);
   border-radius: 8px; padding: 9px 11px; pointer-events: none;
@@ -168,6 +168,9 @@ body { user-select: none; }
 .obs-preset, .obs-toggle, .obs-action, .obs-pills button { font-family: var(--mono); cursor: pointer; border-radius: 3px; transition: .15s; }
 .obs-preset { background: #101728; border: 1px solid rgba(230,240,255,.22); color: var(--txt); padding: 9px; font-size: 12px; }
 .obs-preset:hover, .obs-toggle:hover, .obs-action:hover { border-color: var(--cyan); }
+.obs-custom { background: rgba(142,245,194,.08); border: 1px solid rgba(142,245,194,.34); color: #cffbe7;
+  padding: 8px; font-size: 11px; font-family: var(--mono); cursor: pointer; border-radius: 3px; }
+.obs-custom:hover, .obs-custom.active { background: rgba(142,245,194,.24); border-color: var(--mint); color: #fff; }
 .obs-advanced { margin-top: 14px; border: 1px solid rgba(230,240,255,.18); border-radius: 4px; }
 .obs-advanced summary { padding: 10px; font-size: 12px; color: var(--dim); cursor: pointer; }
 .obs-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }

@@ -1,7 +1,7 @@
 // 回响审判 · 躲避球 2.0 —— 无剧情连续弹幕躲避引擎
 // 心形运动与弹幕推进均为纯函数，供自动躲避 AI 逐帧共用。
 import { RNG } from '../js/rng.js';
-import { ARENA, SOUL_BASE, DIFFICULTY_MAP, SKILLS, PICKUPS } from './data.js';
+import { ARENA, SOUL_BASE, DIFFICULTY_MAP, SKILLS, PICKUPS, CHALLENGE_MODES } from './data.js';
 import { ATTACKS, ATTACK_MAP, PRIMITIVES, spawnBall, spawnHazard, spawnPickup,
   hazardHit, composeAttack, makeAttackState, runAttackState } from './patterns.js';
 
@@ -99,8 +99,13 @@ export function bulletHits(b, x, y, hitRadius, player = null) {
 }
 
 export class DodgeEngine {
-  constructor({ difficulty = 'normal', seed = null, observer = null } = {}) {
+  constructor({ difficulty = 'normal', seed = null, observer = null, challenge = null } = {}) {
     this.diff = DIFFICULTY_MAP[difficulty] || DIFFICULTY_MAP.normal;
+    const cfg = typeof challenge === 'string' ? CHALLENGE_MODES[challenge] : challenge;
+    this.challenge = { dropRate: 1, choke: false, chokeGap: 28, chokePeriod: 18, chokeSpeed: 95, gapSpeed: 70,
+      ...(cfg && typeof cfg === 'object' ? cfg : {}) };
+    this.chokeTimer = this.challenge.chokePeriod * 0.6;
+    this.chokeCount = 0;
     this.rng = new RNG(seed ?? (Date.now() ^ 0x9e3779b9));
     this.ob = observer;
     this.maxBullets = this.diff.id === 'easy' ? 130 : 300;
@@ -129,6 +134,7 @@ export class DodgeEngine {
     this.stats = {
       hits: 0, exposures: 0, perfectTime: 0, maxCombo: 0, dashes: 0, bursts: 0,
       guards: 0, stars: 0, pickups: 0, cleared: 0, portals: 0,
+      blockades: 0, blockadePassed: 0, blockadeHits: 0,
     };
     this.player = {
       x: W / 2, y: H / 2, vx: 0, vy: 0,
@@ -272,6 +278,9 @@ export class DodgeEngine {
     this.stats.maxCombo = 0;
     this.effects.push({ kind: 'hit', x: p.x, y: p.y, t: 0, max: 0.4 });
     this.emit('hit', { hp: p.hp });
+    if (p.hp <= 0 && this.ob?.flags.autoRevive && this.ob.revivesLeft > 0) {
+      this.ob.useRevive(this);
+    }
     if (p.hp <= 0) {
       p.hp = 0;
       this.state = 'defeat';
@@ -286,6 +295,7 @@ export class DodgeEngine {
     const freeze = !!this.ob?.flags.freezeBullets;
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
+      if (!b) continue;
       const wasSplit = b.kind === 'split' && !b.data.didSplit;
       const res = stepBullet(b, dt, p, this, freeze);
       if (wasSplit && b.age >= (b.data.splitAt || 0.8)) {
@@ -349,6 +359,52 @@ export class DodgeEngine {
     b.vx = dx / d * 150; b.vy = dy / d * 150; b.deflected = true;
   }
 
+  // 唯一突破点：封锁幕横扫全场，只留 1 个窄缺口横向移动
+  _updateBlockade(dt) {
+    const ch = this.challenge;
+    if (!ch || !ch.choke) return;
+    const p = this.player;
+    this.chokeTimer -= dt;
+    if (this.chokeTimer <= 0 && !this.hazards.some(h => h.kind === 'blockade')) {
+      this.chokeTimer = ch.chokePeriod ?? 18;
+      this.chokeCount++;
+      // 蓝心只能水平移动 + 跳跃，封锁幕改为横扫（缺口沿 x），保证通道靠演算可解而非靠运气
+      const axis = p.mode === 'blue' ? 'h' : (this.chokeCount % 3 === 0 ? 'v' : 'h');
+      const dir = this.chokeCount % 2 === 1 ? 1 : -1;
+      const perpNow = axis === 'v' ? p.x : p.y;
+      const alongNow = axis === 'v' ? p.y : p.x;
+      const span = axis === 'v' ? H : W;
+      const gapW = clamp(ch.chokeGap ?? 28, 18, 90);
+      const gapStart = clamp(alongNow + this.rng.range(-72, 72), gapW * 0.5 + 8, span - gapW * 0.5 - 8);
+      const h = {
+        kind: 'blockade', axis, dir,
+        pos: perpNow - dir * (axis === 'v' ? 130 : 86),
+        gap: gapStart, gapDir: gapStart >= alongNow ? -1 : 1,
+        gapW, thickness: 10,
+        speed: ch.chokeSpeed ?? 95, gapSpeed: ch.gapSpeed ?? 70,
+        warn: 0.65, active: 1.95, t: 0,
+        passed: false,
+      };
+      this.hazards.push(h);
+      this.stats.blockades++;
+      this.emit('blockade', { gapW: h.gapW, axis });
+    }
+    for (const h of this.hazards) {
+      if (h.kind !== 'blockade') continue;
+      const active = h.t + dt >= h.warn;
+      const span = h.axis === 'v' ? H : W;
+      h.gap = clamp(h.gap + h.gapDir * h.gapSpeed * (active ? 1 : 0.35) * dt,
+        h.gapW * 0.5 + 8, span - h.gapW * 0.5 - 8);
+      if (active) h.pos += h.dir * h.speed * dt;
+      const perp = h.axis === 'v' ? p.x : p.y;
+      if (active && !h.passed && (h.dir > 0 ? perp >= h.pos + 10 + p.hitRadius : perp <= h.pos - 10 - p.hitRadius)) {
+        h.passed = true;
+        this.stats.blockadePassed++;
+        this.emit('blockadePassed', { count: this.stats.blockadePassed });
+      }
+    }
+  }
+
   _updateHazards(dt) {
     const p = this.player;
     const hitR = this.hitRadius;
@@ -383,7 +439,7 @@ export class DodgeEngine {
           continue;
         }
         this.stats.exposures++;
-        this._hit(1);
+        if (h.kind === 'blockade' && this._hit(1)) this.stats.blockadeHits++;
       }
     }
   }
@@ -419,6 +475,10 @@ export class DodgeEngine {
 
   step(dt, input = {}) {
     if (this.state !== 'playing') return;
+    if (this._pendingReviveClear) {
+      this.bullets.length = 0; this.hazards.length = 0;
+      this._pendingReviveClear = false;
+    }
     const p = this.player;
     const flags = this.ob?.flags || {};
     const scale = flags.freezeBullets ? 1 : (flags.timeScale || 1) * (1 - (flags.slowTime || 0));
@@ -448,7 +508,8 @@ export class DodgeEngine {
     this.attackElapsed += simDt;
     if (this.attackElapsed >= this.attackHold) this.nextAttack();
 
-    // 先更新危险物（含传送门/引力场），再推进心形，保证物理一致
+    // 先更新唯一突破点封锁幕与危险物，再推进心形，保证物理一致
+    this._updateBlockade(simDt);
     this._updateHazards(simDt);
     const opts = {
       speedMult: p.speedMult,

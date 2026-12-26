@@ -25,6 +25,17 @@ function norm(x, y) {
 }
 function dist2sq(x, y) { return x * x + y * y; }
 
+// 预测封锁幕在未来 tt 秒时的幕线位置与唯一缺口中心（与引擎推进规则一致）
+export function blockadeStateAt(h, tt) {
+  const activeNow = h.t >= h.warn;
+  const remWarn = activeNow ? 0 : Math.max(0, h.warn - h.t);
+  const gs = h.gapSpeed * (activeNow ? 1 : 0.35);
+  const gap = h.gap + h.gapDir * gs * (remWarn * 0.35 + Math.max(0, tt - remWarn));
+  const pos = h.pos + (activeNow ? h.dir * h.speed * tt : h.dir * h.speed * Math.max(0, tt - remWarn));
+  const active = activeNow || tt >= remWarn;
+  return { pos, gap, active, half: Math.max(6, h.gapWidth / 2 - 14 * 0.35) };
+}
+
 // AI 策略档位：影响威胁权重、交战距离、闪避阈值与转向半径
 export const AI_PROFILES = {
   cautious:  { name: '稳健', threat: 1.45, engage: 0.25, dodgeDist: 62, dodgeRate: 0.9,  pickup: 1.0, maxOmega: 2.5 },
@@ -48,6 +59,7 @@ export const OBSERVER_PRESETS = {
   stress:      { name: '极限压测', desc: '主动 AI + 8× 速度 + 调试信息' },
   cinematic:   { name: '电影镜头', desc: '敌人减速 + 丝滑 AI + 无敌' },
   spectacle:   { name: 'AI 观赏', desc: '纯 AI 极限走位 + 轨迹预测 + 危险热区 + 中文解说 + 人类躲不掉瞬间自动慢放回放' },
+  limit:       { name: 'AI 极限演算', desc: '零补给 + 唯一突破点 + 4 轮反复演算 + 0.06× 超慢动作讲解' },
   reset:       { name: '全部关闭', desc: '关闭全部辅助能力' },
 };
 
@@ -58,6 +70,23 @@ export const FLAG_LABELS = {
   timeFreeze: '敌人减速', shieldLoop: '无限护盾', microPhase: '极限闪避辅助',
   pathViz: '轨迹预测', dangerViz: '危险热区', showDecision: '决策解说',
   slowMo: '观赏慢放', autoRevive: '相位复活', perfectGuard: '自动格挡', autoReplay: '极限慢放回放',
+  limitMode: 'AI 极限演算', chokeMode: '唯一突破点',
+};
+
+// 自定义模式：可反复调参，轨迹/热区/解说/慢放全部可单独开关
+export const CUSTOM_MODES = {
+  bridge: { name: '零补给 · 独木桥', desc: '掉率 4% · 44px 唯一缺口 · 4 轮演算',
+    cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 4, replayScale: 0.06, replayDur: 3.2,
+      pathViz: true, dangerViz: true, showDecision: true, autoReplay: true } },
+  limit: { name: 'AI 极限演算', desc: '掉率 0% · 36px 窄缺口 · 6 轮演算 · 0.04× 超慢放',
+    cfg: { dropRate: 0, choke: true, chokeGap: 36, computePasses: 6, replayScale: 0.04, replayDur: 5.0,
+      pathViz: true, dangerViz: true, showDecision: true, autoReplay: true } },
+  pure: { name: '纯享 · 无轨迹', desc: '唯一突破点 + 超慢放，但不显示轨迹与热区',
+    cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 4, replayScale: 0.06, replayDur: 3.2,
+      pathViz: false, dangerViz: false, showDecision: true, autoReplay: true } },
+  speedrun: { name: '极速演算', desc: '4× 战斗倍速 + 0.04× 超慢放，看高速下 AI 如何穿点',
+    cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 6, replayScale: 0.04, replayDur: 5.0,
+      speed: 4, pathViz: true, dangerViz: true, showDecision: true, autoReplay: true } },
 };
 
 export class ObserverProtocol {
@@ -83,6 +112,13 @@ export class ObserverProtocol {
       autoRevive: false,
       perfectGuard: false,
       autoReplay: false,
+      // 自定义模式参数：轨迹/热区/解说由用户自由开关，慢放可压到 0.04×
+      computePasses: 4,
+      replayScale: 0.06,
+      replayDur: 3.2,
+      dropRate: 1,
+      choke: false,
+      chokeGap: 44,
       dmgMult: 1,
       fireRate: 1,
       speed: 1,
@@ -109,7 +145,9 @@ export class ObserverProtocol {
     this.metrics = { turnDeg: 0, throttle: 0.6, jitter: 0, trail: 0 };
     this.predicted = [];
     this.revivesLeft = 3;
-    this.replay = { active: false, t: 0, dur: 1.6, cd: 0, title: '', why: '', how: '', count: 0 };
+    this.replay = { active: false, t: 0, dur: 3.2, cd: 0, title: '', why: '', how: '', count: 0 };
+    this.compute = { iterations: 0, passes: 0, candidates: 0, lastPasses: [], bestRisk: 0, margin: 0, target: null, totalMs: 0 };
+    this._lastBlockadePassed = 0;
     this.lastDecision = '待命';
     this._perfectGuardCd = 0;
   }
@@ -128,7 +166,8 @@ export class ObserverProtocol {
       god: false, infDodge: false, autoPilot: false, autoUlt: false, telemetry: false,
       magnet: false, critForce: false, timeFreeze: false, shieldLoop: false,
       pathViz: false, dangerViz: false, showDecision: false, slowMo: false,
-      autoRevive: false, perfectGuard: false,
+      autoRevive: false, perfectGuard: false, autoReplay: false,
+      computePasses: 4, replayScale: 0.06, replayDur: 3.2, dropRate: 1, choke: false, chokeGap: 44,
       dmgMult: 1, fireRate: 1, speed: 1, aiProfile: 'balanced', smoothness: 2,
     };
     try { localStorage.removeItem(UNLOCK_KEY); } catch { /* ignore */ }
@@ -170,7 +209,9 @@ export class ObserverProtocol {
     this.smoothnessMetric = 1;
     this.predicted = [];
     this.revivesLeft = 3;
-    this.replay = { active: false, t: 0, dur: 1.6, cd: 0, title: '', why: '', how: '', count: 0 };
+    this.replay = { active: false, t: 0, dur: 3.2, cd: 0, title: '', why: '', how: '', count: 0 };
+    this.compute = { iterations: 0, passes: 0, candidates: 0, lastPasses: [], bestRisk: 0, margin: 0, target: null, totalMs: 0 };
+    this._lastBlockadePassed = 0;
     this.lastDecision = '待命';
     this._perfectGuardCd = 0;
   }
@@ -181,7 +222,8 @@ export class ObserverProtocol {
       god: false, infDodge: false, autoPilot: false, autoUlt: false, telemetry: false,
       magnet: false, critForce: false, timeFreeze: false, shieldLoop: false,
       pathViz: false, dangerViz: false, showDecision: false, slowMo: false,
-      autoRevive: false, perfectGuard: false,
+      autoRevive: false, perfectGuard: false, autoReplay: false,
+      computePasses: 4, replayScale: 0.06, replayDur: 3.2, dropRate: 1, choke: false, chokeGap: 44,
       dmgMult: 1, fireRate: 1, speed: 1, aiProfile: 'balanced', smoothness: 2,
     };
     const cfg = {
@@ -191,11 +233,41 @@ export class ObserverProtocol {
       cinematic: { god: true, autoPilot: true, timeFreeze: true, smoothness: 4, aiProfile: 'balanced', speed: 1 },
       spectacle: { autoPilot: true, autoUlt: true, pathViz: true, dangerViz: true, showDecision: true,
         autoReplay: true, telemetry: true, smoothness: 3, aiProfile: 'cautious', speed: 1 },
+      limit: { autoPilot: true, autoUlt: true, pathViz: true, dangerViz: true, showDecision: true,
+        autoReplay: true, telemetry: true, smoothness: 3, aiProfile: 'cautious', speed: 1,
+        dropRate: 0, choke: true, chokeGap: 36, computePasses: 6, replayScale: 0.04, replayDur: 5.0 },
       reset: {},
     }[name];
     if (!cfg) return '未知预设';
     Object.assign(this.flags, base, cfg);
     return `已套用「${OBSERVER_PRESETS[name].name}」预设`;
+  }
+
+  // 自定义模式：套用参数并写入本地配置，刷新后仍在
+  applyCustomMode(name) {
+    const m = CUSTOM_MODES[name];
+    if (!m) return '未知自定义模式';
+    Object.assign(this.flags, m.cfg);
+    this.setFlag('autoPilot', true);
+    this.setFlag('autoUlt', true);
+    try { localStorage.setItem('starfall_custom_mode_v1', JSON.stringify({ name, cfg: m.cfg })); } catch { /* ignore */ }
+    return `已切换「${m.name}」`;
+  }
+  setCustomFlag(key, value) {
+    if (!(key in this.flags)) return;
+    this.flags[key] = value;
+    try {
+      const raw = JSON.parse(localStorage.getItem('starfall_custom_mode_v1') || '{}');
+      raw.cfg = { ...(raw.cfg || {}), [key]: value, name: '自定义' };
+      localStorage.setItem('starfall_custom_mode_v1', JSON.stringify(raw));
+    } catch { /* ignore */ }
+  }
+  loadCustom() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('starfall_custom_mode_v1') || 'null');
+      if (raw?.cfg && typeof raw.cfg === 'object') Object.assign(this.flags, raw.cfg);
+      return raw?.name || null;
+    } catch { return null; }
   }
 
   // 一键自动游玩：同时开关自动走位与自动大招，避免用户再找第二项
@@ -206,11 +278,12 @@ export class ObserverProtocol {
   }
 
   // 人类躲不掉的极限瞬间：自动慢动作回放，并说明 AI 靠什么机制通过
-  triggerReplay(title, why, how, dur = 1.6) {
+  triggerReplay(title, why, how, dur = null) {
     if (!this.flags.autoReplay || this.replay.cd > 0) return false;
-    Object.assign(this.replay, { active: true, t: 0, dur, cd: 5.5, title, why, how });
+    const d = dur ?? clamp(Number(this.flags.replayDur) || 3.2, 1.2, 8);
+    Object.assign(this.replay, { active: true, t: 0, dur: d, cd: Math.max(2.4, d * 0.9), title, why, how });
     this.replay.count++;
-    this.onToast('◉ 人类躲不掉的瞬间 · 慢动作回放');
+    this.onToast(`◉ ${title} · ${this.replayTimeScale}× 慢动作讲解`);
     return true;
   }
   tickReplay(realDt) {
@@ -220,7 +293,10 @@ export class ObserverProtocol {
       if (this.replay.t >= this.replay.dur) this.replay.active = false;
     }
   }
-  get replayTimeScale() { return this.replay.active ? 0.22 : 1; }
+  get replayTimeScale() {
+    if (!this.replay.active) return 1;
+    return clamp(Number(this.flags.replayScale) || 0.06, 0.02, 0.5);
+  }
 
   // 自动游玩遇到星环商船时自行挑选性价比最高的一项并离场，避免托管卡在商店
   autoShop(engine) {
@@ -236,6 +312,15 @@ export class ObserverProtocol {
   syncEngine(engine, dt) {
     if (!engine) return;
     engine.observer = this;
+    // 自定义/极限模式下把道具掉率与唯一突破点规则实时同步给引擎
+    if (engine.challenge) {
+      const dr = clamp(Number(this.flags.dropRate ?? 1), 0, 1);
+      engine.challenge.dropRate = Math.min(engine.challenge.dropRate ?? 1, dr);
+      if (this.flags.choke) {
+        engine.challenge.choke = true;
+        if (this.flags.chokeGap) engine.challenge.chokeGap = clamp(Number(this.flags.chokeGap), 28, 140);
+      }
+    }
     const used = [];
     const p = engine.player;
     if (this.flags.god) {
@@ -315,11 +400,11 @@ export class ObserverProtocol {
       const list = engine.eventChoices || [];
       if (!list.length) return -1;
       // 优先保命与进化，其次稳定收益
-      let best = 0, bestScore = -Infinity;
+      let best = -1, bestScore = -Infinity;
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
-        const score = (c.weight || 50) + (engine.player.hp / engine.player.maxHp < 0.4 && c.heal ? 60 : 0)
-          - (c.dustCost && engine.stats.dust < c.dustCost ? 9999 : 0);
+        if (c.dustCost && engine.stats.dust < c.dustCost) continue; // 零补给下绝不选买不起的项，避免卡死面板
+        const score = (c.weight || 50) + (engine.player.hp / engine.player.maxHp < 0.4 && c.heal ? 60 : 0);
         if (score > bestScore) { bestScore = score; best = i; }
       }
       return best;
@@ -397,9 +482,12 @@ export class ObserverProtocol {
       if (!e.dead && e.hp > 0 && dist2sq(p.x - e.x, p.y - e.y) < 300 * 300) foes.push(e);
     }
     for (const d of engine.drops) if (dist2sq(p.x - d.x, p.y - d.y) < 480 * 480) drops.push(d);
+    const blockades = [];
     for (const h of engine.hazards) {
       if (h.kind === 'meteorWarn' || h.kind === 'lava' || h.kind === 'stormCloud') hazards.push(h);
+      else if (h.kind === 'blockade') blockades.push(h);
     }
+    const extremeMode = blockades.length > 0 || !!engine.challenge?.choke || !!this.flags.choke;
 
     const CAND = 17;
     const SIM_STEP = 0.08;
@@ -467,6 +555,25 @@ export class ObserverProtocol {
             cost += w * w * 14; risk += w * w * 14;
           }
         }
+        for (const h of blockades) {
+          const bs = blockadeStateAt(h, tt);
+          const perp = h.axis === 'v' ? sx : sy;
+          const along = h.axis === 'v' ? sy : sx;
+          const wallDist = Math.abs(perp - bs.pos);
+          const off = Math.abs(along - bs.gap) - bs.half;
+          if (bs.active && wallDist <= 14 + pRad) {
+            if (off > 0) {
+              const r = (140 + off * 3) * stepW;
+              risk += r; cost += r;
+              if (step <= 4) fatal += 2;
+            } else {
+              cost -= Math.min(7, -off * 0.25); // 通道中心优先
+            }
+          } else if (wallDist < 180) {
+            const near = (180 - wallDist) / 180;
+            if (off > 0) { const r = near * off * 0.28 * stepW; risk += r; cost += r; }
+          }
+        }
         // 边界回拉
         const origin = Math.hypot(sx, sy);
         cost += smoothFalloff(origin, 300, 560) * 2.2;
@@ -483,6 +590,127 @@ export class ObserverProtocol {
       }
       if (i === 0) { currentRisk = risk; currentUrgent = urgent; currentFatal = fatal; }
       if (cost < bestCost) { bestCost = cost; bestAngle = targetAngle; bestRisk = risk; bestUrgent = urgent; bestFatal = fatal; }
+    }
+
+    // 极限模式：多轮反复演算，逐轮缩小角度窗口并瞄准预测的唯一突破点
+    const passLog = [];
+    let totalCandidates = CAND;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    if (extremeMode) {
+      passLog.push({ pass: 1, candidates: CAND, risk: Math.round(bestRisk), cost: Math.round(bestCost), fatal: bestFatal });
+      let tHit = 0;
+      if (blockades.length) {
+        const h = blockades[0];
+        const perp = h.axis === 'v' ? p.x : p.y;
+        const activeNow = h.t >= h.warn;
+        const rem = activeNow ? 0 : Math.max(0, h.warn - h.t);
+        tHit = activeNow
+          ? Math.max(0, (perp - h.pos) * h.dir) / Math.max(40, h.speed)
+          : rem + Math.max(0, (perp - h.pos) * h.dir) / Math.max(40, h.speed);
+        const bs = blockadeStateAt(h, clamp(tHit, 0.05, 1.6));
+        this.compute.target = h.axis === 'v' ? { x: bs.pos, y: bs.gap } : { x: bs.gap, y: bs.pos };
+        this.compute.margin = bs.half - Math.abs((h.axis === 'v' ? p.y : p.x) - bs.gap);
+      } else {
+        this.compute.target = null;
+        this.compute.margin = 0;
+      }
+
+      const evalRefined = targetAngle => {
+        const turn = Math.abs(angleDiff(steerAngle, targetAngle));
+        let cost = turn * turn * (invEscape ? 0.04 : 0.3), risk = 0, urgent = 0, fatal = 0;
+        let simAngle = steerAngle, simOmega = this.omega, sx = p.x, sy = p.y;
+        for (let step = 1; step <= SIM_N; step++) {
+          const tt = step * SIM_STEP;
+          const wantOmega = clamp(angleDiff(simAngle, targetAngle) * response, -maxOmega * 1.5, maxOmega * 1.5);
+          simOmega += (wantOmega - simOmega) * omegaAlpha;
+          simAngle += clamp(simOmega * SIM_STEP, -maxOmega * 1.5 * SIM_STEP, maxOmega * 1.5 * SIM_STEP);
+          sx += Math.cos(simAngle) * moveSpd * SIM_STEP;
+          sy += Math.sin(simAngle) * moveSpd * SIM_STEP;
+          const stepW = 1 + (step / SIM_N) * 0.5;
+          for (const b of bullets) {
+            const d = Math.hypot(sx - (b.x + b.vx * tt), sy - (b.y + b.vy * tt));
+            const safe = b.radius + pRad + 9;
+            if (d < safe + 18) {
+              const w = smoothFalloff(d, safe, safe + 18);
+              const r = w * w * 38 * stepW; risk += r; cost += r;
+              if (step <= 3 && d < safe + 4) urgent += (safe + 4 - d) / (safe + 4) * 26;
+              if (step <= 3 && d < b.radius + pRad) fatal++;
+            }
+          }
+          for (const e of foes) {
+            const d = Math.hypot(sx - (e.x + (e.vx || 0) * tt), sy - (e.y + (e.vy || 0) * tt));
+            const safe = e.radius + pRad + 22 + (e.stateTimer > 0 ? 24 : 0) + (e.isBoss ? 40 : 0);
+            if (d < safe + 40) {
+              const w = smoothFalloff(d, safe, safe + 40);
+              const r = w * w * 42 * (e.isBoss ? 2.4 : e.elite ? 1.5 : 1.15) * prof.threat * stepW;
+              risk += r; cost += r;
+              if (step <= 3 && d < e.radius + pRad) fatal++;
+            }
+          }
+          for (const h of hazards) {
+            const d = Math.hypot(sx - h.x, sy - h.y);
+            if (d < h.radius + pRad + 16) {
+              const w = smoothFalloff(d, h.radius + pRad, h.radius + pRad + 16);
+              risk += w * w * 14; cost += w * w * 14;
+            }
+          }
+          for (const h of blockades) {
+            const bs = blockadeStateAt(h, tt);
+            const wallDist = Math.abs((h.axis === 'v' ? sx : sy) - bs.pos);
+            const off = Math.abs((h.axis === 'v' ? sy : sx) - bs.gap) - bs.half;
+            if (bs.active && wallDist <= 14 + pRad) {
+              if (off > 0) { const r = (140 + off * 3) * stepW; risk += r; cost += r; if (step <= 4) fatal += 2; }
+              else cost -= Math.min(7, -off * 0.25);
+            } else if (wallDist < 180 && off > 0) {
+              const r = (180 - wallDist) / 180 * off * 0.28 * stepW; risk += r; cost += r;
+            }
+          }
+          cost += smoothFalloff(Math.hypot(sx, sy), 300, 560) * 2.2;
+        }
+        return { ang: targetAngle, cost, risk, urgent, fatal };
+      };
+
+      const P = clamp(Math.round(this.flags.computePasses || 4), 2, 8);
+      for (let pass = 2; pass <= P; pass++) {
+        const span = 0.58 / (pass - 1);
+        const angles = [];
+        for (let j = 0; j < 7; j++) angles.push(bestAngle + (j / 6 - 0.5) * 2 * span);
+        if (this.compute.target) {
+          const ta = Math.atan2(this.compute.target.y - p.y, this.compute.target.x - p.x);
+          angles.push(ta, ta + 0.14, ta - 0.14);
+        }
+        for (const ang of angles) {
+          const r = evalRefined(ang);
+          totalCandidates++;
+          if (r.cost < bestCost) {
+            bestCost = r.cost; bestAngle = r.ang; bestRisk = r.risk; bestUrgent = r.urgent; bestFatal = r.fatal;
+          }
+        }
+        passLog.push({ pass, candidates: angles.length, risk: Math.round(bestRisk), cost: Math.round(bestCost), fatal: bestFatal });
+      }
+      this.compute.iterations += totalCandidates;
+      this.compute.passes = P;
+      this.compute.candidates = totalCandidates;
+      this.compute.lastPasses = passLog;
+      this.compute.bestRisk = bestRisk;
+      this.compute.totalMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
+
+      // 成功穿过唯一突破点：自动触发超慢动作并完整讲解反复演算过程
+      if (blockades.length && engine.stats.blockadePassed > (this._lastBlockadePassed || 0)) {
+        this._lastBlockadePassed = engine.stats.blockadePassed;
+        const h = blockades[0];
+        const steps = passLog.map(l => `第${l.pass}轮 ${l.candidates}条→风险${l.risk}`).join(' → ');
+        const rateTxt = Math.round((engine.challenge?.dropRate ?? 1) * 100);
+        this.triggerReplay(
+          '唯一突破点 · 多轮反复演算穿过',
+          `道具掉率仅 ${rateTxt}%，全场只有 1 个 ${Math.round(h.gapWidth)}px 移动缺口，封锁幕以 ${Math.round(h.speed)}px/s 扫过；17 个粗筛方向仅 1 条通道，人类 0.25s 反应不可能对准`,
+          `AI 本帧执行 ${P} 轮 / ${totalCandidates} 条轨迹演算：${steps}；预测 ${tHit.toFixed(2)}s 后缺口坐标并沿角速度限幅方向穿点，余量 ${Math.max(0, this.compute.margin).toFixed(1)}px`
+        );
+      }
+    } else {
+      this.compute.passes = 1;
+      this.compute.candidates = CAND;
+      this.compute.lastPasses = [];
     }
 
     // 期望方向 → 角速度限幅 + 阻尼响应（C1 连续）
@@ -694,13 +922,20 @@ export class ObserverProtocol {
       case 'slowMo':
         this.setFlag('slowMo', !this.flags.slowMo);
         return this.flags.slowMo ? '观赏慢放：0.5×' : '观赏慢放：关闭';
+      case 'limit':
+        return this.applyCustomMode('limit');
       default: return '未知指令';
     }
   }
 
   decisionText(engine) {
     if (!engine) return '';
-    return `✦ ${this.lastDecision || '待命'}`;
+    let s = `✦ ${this.lastDecision || '待命'}`;
+    if (this.compute.passes > 1) {
+      s += `\n◉ 反复演算 ${this.compute.passes} 轮 / 本帧 ${this.compute.candidates} 条轨迹 · 累计 ${this.compute.iterations} 次`;
+      if (this.compute.target) s += `\n✧ 唯一突破点 (${Math.round(this.compute.target.x)}, ${Math.round(this.compute.target.y)}) · 安全余量 ${Math.max(0, this.compute.margin).toFixed(1)}px`;
+    }
+    return s;
   }
 
   telemetryText(engine, fps, frameMs = 0) {
@@ -720,6 +955,7 @@ export class ObserverProtocol {
       `FLAGS ${engine.assistFlags.length ? engine.assistFlags.slice(0, 5).join(',') : 'NONE'}`,
       `MODE ${this.flags.autoPilot ? 'AUTO' : 'MANUAL'} / ${this.flags.god ? 'GOD' : 'MORTAL'} / ${this.flags.timeFreeze ? 'FREEZE' : 'LIVE'}`,
       `AI 解说 ${this.lastDecision || '待命'}  复活 ${this.revivesLeft}  慢放回放 ${this.replay.count}`,
+      `演算 ${this.compute.passes} 轮 / ${this.compute.candidates} 轨迹  累计 ${this.compute.iterations}  慢放 ${this.replayTimeScale}×`,
     ];
     return lines.join('\n');
   }

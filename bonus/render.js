@@ -1,6 +1,7 @@
 // 回响审判 · 躲避球 2.0 —— Undertale 风像素渲染器
 import { ARENA, HEART_MODES, PICKUPS } from './data.js';
 import { stepSoulMotion } from './engine.js';
+import { hazardHit } from './patterns.js';
 
 const W = ARENA.w, H = ARENA.h;
 const HEART = [
@@ -51,6 +52,12 @@ export class Renderer {
     this._effects(ctx, engine.effects);
     this._soul(ctx, engine.player, engine.time);
     if ((flags.pathViz || replay) && observer.lastPlan) this._aiPath(ctx, engine, observer);
+    if (flags.pathViz && observer.compute?.target) {
+      const t = observer.compute.target;
+      ctx.save(); ctx.strokeStyle = '#8ef5c2'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(t.x, t.y, 6, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
     else if (engine.diff.hint && observer.lastPlan) this._easyHint(ctx, engine, observer);
     this._banner(ctx, engine.attackBanner);
     ctx.restore();
@@ -186,6 +193,37 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(h.x, h.y, h.r * (1 - k * 0.3), 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = 'rgba(124,231,255,.16)';
         ctx.beginPath(); ctx.arc(h.x, h.y, 6 + k * 4, 0, Math.PI * 2); ctx.fill();
+      } else if (h.kind === 'blockade') {
+        const lo = h.gap - h.gapW / 2, hi = h.gap + h.gapW / 2;
+        ctx.fillStyle = warn ? `rgba(255,90,110,${alpha * 0.3})` : 'rgba(255,80,100,.82)';
+        ctx.strokeStyle = warn ? `rgba(255,120,130,${alpha})` : '#ffd6dc';
+        ctx.lineWidth = warn ? 1 : 1.6;
+        if (warn) ctx.setLineDash([5, 4]);
+        if (h.axis === 'v') {
+          for (const [y0, y1] of [[6, lo], [hi, H - 6]]) {
+            if (y1 <= y0) continue;
+            ctx.fillRect(h.pos - h.thickness / 2, y0, h.thickness, y1 - y0);
+            ctx.beginPath(); ctx.moveTo(h.pos, y0); ctx.lineTo(h.pos, y1); ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          ctx.strokeStyle = '#8ef5c2'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(h.pos - 7, lo); ctx.lineTo(h.pos + 7, lo);
+          ctx.moveTo(h.pos - 7, hi); ctx.lineTo(h.pos + 7, hi); ctx.stroke();
+          ctx.fillStyle = 'rgba(142,245,194,.85)'; ctx.font = 'bold 7px monospace'; ctx.textAlign = 'center';
+          ctx.fillText('突破点', h.pos, Math.max(10, lo - 5));
+        } else {
+          for (const [x0, x1] of [[6, lo], [hi, W - 6]]) {
+            if (x1 <= x0) continue;
+            ctx.fillRect(x0, h.pos - h.thickness / 2, x1 - x0, h.thickness);
+            ctx.beginPath(); ctx.moveTo(x0, h.pos); ctx.lineTo(x1, h.pos); ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          ctx.strokeStyle = '#8ef5c2'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(lo, h.pos - 7); ctx.lineTo(lo, h.pos + 7);
+          ctx.moveTo(hi, h.pos - 7); ctx.lineTo(hi, h.pos + 7); ctx.stroke();
+          ctx.fillStyle = 'rgba(142,245,194,.85)'; ctx.font = 'bold 7px monospace'; ctx.textAlign = 'center';
+          ctx.fillText('唯一突破点', h.gap, Math.max(10, h.pos - 8));
+        }
       }
       ctx.restore();
     }
@@ -257,7 +295,7 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 12, 0, Math.PI * 2); ctx.fill();
     }
     for (const h of engine.hazards) {
-      if (hazardHit(h, engine.player.x, engine.player.y, engine.player.hitRadius)) {
+      if (hazardHit(h, engine.player.x, engine.player.y, engine.hitRadius)) {
         ctx.strokeStyle = 'rgba(255,70,90,.6)'; ctx.lineWidth = 1; ctx.strokeRect(4, 4, W - 8, H - 8);
       }
     }

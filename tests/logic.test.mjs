@@ -345,7 +345,7 @@ test('星潮警报与星域档案解锁', () => {
 
 test('修复回归：前三分钟无伤与自爆击杀结算', () => {
   const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 2001 });
-  e.time = 100; e._hurtPlayer(10);
+  e.time = 100; e.player.guardCd = 99; e._hurtPlayer(10); // 跳过应急护盾，直接验证受伤清零
   assert.equal(e.stats.noHit3, false, '前三分钟内受伤应清零');
   e.time = 181; e.stats.noHit3 = true; e._checkAchievementsLive();
   assert.equal(e.stats.noHit3, true, 'noHit3 不应在 180 秒后自动清零');
@@ -418,11 +418,11 @@ test('观测者 v2：预设、相位冻结、牵引、必暴与辅助标记', ()
   assert.ok(OBSERVER_PRESETS.sightseeing && AI_PROFILES.harvest && SMOOTH_LEVELS.length === 4);
   obs.applyPreset('cinematic');
   obs.syncEngine(e, 1 / 60);
-  assert.equal(e.enemyTimeScale, 0.16);
+  assert.equal(e.enemyTimeScale, 0.12);
   assert.equal(obs.flags.smoothness, 4);
   obs.applyPreset('sightseeing');
   obs.syncEngine(e, 1 / 60);
-  assert.equal(e.cheatMagnet, 40);
+  assert.equal(e.cheatMagnet, 48);
   obs.applyPreset('farming');
   obs.syncEngine(e, 1 / 60);
   assert.equal(e.cheatCrit, 1);
@@ -669,6 +669,51 @@ test('v1.6：相位应急护盾冷却与推开效果', () => {
   e.player.invuln = 0;
   assert.equal(e._hurtPlayer(20), true, '护盾冷却中应正常受伤');
   assert.ok(e.player.hp < hp);
+});
+
+test('v1.7：AI 极限演算 · 零补给 / 唯一突破点 / 多轮反复演算 / 超慢放', () => {
+  const obs = new ObserverProtocol();
+  assert.ok(obs.applyCustomMode('limit').includes('AI 极限演算'));
+  assert.equal(obs.flags.dropRate, 0);
+  assert.equal(obs.flags.choke, true);
+  assert.equal(obs.flags.computePasses, 6);
+  assert.equal(obs.flags.replayScale, 0.04);
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 404, difficulty: 'singularity',
+    challenge: { dropRate: 0, choke: true, chokeGap: 36, chokePeriod: 10, chokeSpeed: 260, gapSpeed: 165 } });
+  obs.syncEngine(e, 0);
+  e.player.invuln = 999;
+  for (let i = 0; i < 60 * 12 && !e.hazards.some(h => h.kind === 'blockade'); i++) {
+    e.step(1 / 60, obs.autoInput(e, 1 / 60));
+    e.drainEvents();
+  }
+  const b = e.hazards.find(h => h.kind === 'blockade');
+  assert.ok(b, '极限模式应生成唯一突破点封锁幕');
+  assert.equal(e.drops.length, 0, '零补给不应生成任何道具');
+  for (let i = 0; i < 60 * 2; i++) {
+    obs.tickReplay(1 / 60); obs.syncEngine(e, 1 / 60);
+    e.step(1 / 60, obs.autoInput(e, 1 / 60));
+    e.drainEvents();
+  }
+  assert.ok(obs.compute.passes >= 6, 'AI 应执行 6 轮反复演算');
+  assert.ok(obs.compute.iterations > 120, 'AI 应累计多轮轨迹计算');
+  assert.ok(obs.compute.target, 'AI 应预测唯一突破点坐标');
+  obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过');
+  assert.equal(obs.replayTimeScale, 0.04);
+  assert.equal(obs.replay.dur, 5);
+});
+
+test('v1.7：星域奇遇选完后重置计时器，不会反复触发卡死', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 505 });
+  e.eventChoiceTimer = 0.01;
+  e.step(1 / 60, {});
+  e.drainEvents();
+  assert.equal(e.state, 'eventChoice');
+  const i = e.eventChoices.findIndex(c => !c.dustCost);
+  assert.equal(e.applyEventChoice(i), true);
+  assert.equal(e.state, 'playing');
+  assert.ok(e.eventChoiceTimer > 100, '奇遇计时器必须重置');
+  e.step(1 / 60, {});
+  assert.equal(e.state, 'playing', '下一帧不应再次弹出奇遇');
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

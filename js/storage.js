@@ -62,7 +62,7 @@ export function migrateSave(raw) {
   if (!['auto', 'on', 'off'].includes(s.lowperf)) s.lowperf = 'auto';
   s.speed = [1, 1.5, 2].includes(Number(s.speed)) ? Number(s.speed) : 1;
   s.vibrate = s.vibrate !== false;
-  s.difficulty = ['normal', 'hard', 'nightmare'].includes(s.difficulty) ? s.difficulty : 'normal';
+  s.difficulty = ['normal', 'hard', 'nightmare', 'singularity'].includes(s.difficulty) ? s.difficulty : 'normal';
   return out;
 }
 

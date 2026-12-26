@@ -21,6 +21,7 @@ const observer = new ObserverProtocol({
   },
   onToast: msg => ui.toast(msg),
 });
+observer.loadCustom();
 const sound = new Sound(store.get().settings);
 const renderer = new Renderer(document.getElementById('game-canvas'), store.get().settings);
 const input = new InputManager({
@@ -145,8 +146,10 @@ function refreshObserverPanel() {
     });
   });
   document.querySelectorAll('.obs-preset').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.obs-custom').forEach(b => b.classList.remove('active'));
   $('#btn-obs-spectacle').classList.toggle('on',
     observer.flags.autoPilot && observer.flags.pathViz && observer.flags.showDecision && !observer.flags.god);
+  $('#btn-obs-limit')?.classList.toggle('on', observer.flags.choke && observer.flags.dropRate === 0);
   $('#observer-status').textContent = assistStatusText();
 }
 $('#btn-obs-advanced').addEventListener('click', () => {
@@ -170,7 +173,9 @@ document.querySelectorAll('.obs-toggle').forEach(b => b.addEventListener('click'
 document.querySelectorAll('.obs-pills').forEach(g => g.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const key = g.dataset.obsGroup;
-  observer.setFlag(key, key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
+  const val = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
+  observer.setFlag(key, val);
+  if (['replayScale', 'replayDur', 'computePasses', 'dropRate', 'chokeGap', 'choke'].includes(key)) observer.setCustomFlag(key, val);
   if (key === 'speed') speed = observer.flags.speed;
   if (engine) observer.syncEngine(engine, 0);
   refreshObserverPanel();
@@ -180,7 +185,16 @@ document.querySelectorAll('.obs-preset').forEach(b => b.addEventListener('click'
   speed = observer.flags.speed;
   if (engine) observer.syncEngine(engine, 0);
   document.querySelectorAll('.obs-preset').forEach(x => x.classList.toggle('active', x === b && b.dataset.preset !== 'reset'));
+  if (b.dataset.preset === 'reset') { try { localStorage.removeItem('starfall_custom_mode_v1'); } catch { /* ignore */ } }
   ui.toast('◈ ' + msg, 1800);
+  refreshObserverPanel();
+}));
+document.querySelectorAll('.obs-custom').forEach(b => b.addEventListener('click', () => {
+  const msg = observer.applyCustomMode(b.dataset.custom);
+  speed = observer.flags.speed;
+  if (engine) observer.syncEngine(engine, 0);
+  document.querySelectorAll('.obs-custom').forEach(x => x.classList.toggle('active', x === b));
+  ui.toast('◎ ' + msg + ' · 下一局生效（局内已实时同步）', 2200);
   refreshObserverPanel();
 }));
 document.querySelectorAll('.obs-action').forEach(b => b.addEventListener('click', () => {
@@ -203,6 +217,19 @@ $('#btn-obs-spectacle').addEventListener('click', () => {
   if (engine) observer.syncEngine(engine, 0);
   toggleObserverPanel(false);
   ui.toast('◉ ' + msg + (already ? ' · 正在观赏' : ' · 下一局进入极度困难'), 2800);
+  refreshObserverPanel();
+});
+$('#btn-obs-limit').addEventListener('click', () => {
+  observer.applyCustomMode('limit');
+  observer.setFlag('autoPilot', true);
+  observer.setFlag('autoUlt', true);
+  currentDifficulty = 'singularity';
+  onSettingChange('difficulty', currentDifficulty);
+  refreshChars();
+  speed = observer.flags.speed;
+  if (engine) observer.syncEngine(engine, 0);
+  toggleObserverPanel(false);
+  ui.toast('◎ AI 极限演算已开启 · 零补给 / 唯一突破点 / 6 轮反复演算 / 0.04× 超慢放', 3400);
   refreshObserverPanel();
 });
 $('#btn-observer-close').addEventListener('click', () => toggleObserverPanel());
@@ -318,7 +345,12 @@ $('#btn-tutorial-ok').addEventListener('click', () => {
 
 function startRun(mode = currentMode, charId = selectedChar) {
   sound.unlock();
-  engine = new GameEngine({ mode, charId, save: store.get(), difficulty: currentDifficulty });
+  const challenge = (observer.flags.choke || observer.flags.dropRate < 1) ? {
+    dropRate: observer.flags.dropRate,
+    choke: observer.flags.choke,
+    chokeGap: observer.flags.chokeGap,
+  } : null;
+  engine = new GameEngine({ mode, charId, save: store.get(), difficulty: currentDifficulty, challenge });
   observer.resetRunFlags();
   observer.syncEngine(engine, 0);
   ui.clearTransient();
@@ -504,7 +536,16 @@ function tickAutoPick(dt) {
   if (autoPickTimer > 0) return;
   autoPickTimer = 0;
   if (!['levelup', 'boon', 'eventChoice', 'shop'].includes(engine.state)) return;
-  observer.autoChoose(engine);
+  if (!observer.autoChoose(engine)) {
+    // 兜底：零补给等极端规则下若首选不可负担，选首个可执行项，避免面板卡死
+    if (engine.state === 'shop') engine.closeShop();
+    else if (engine.state === 'levelup') engine.applyChoice(0);
+    else if (engine.state === 'boon') engine.applyBoon(0);
+    else if (engine.state === 'eventChoice') {
+      const i = engine.eventChoices.findIndex(c => !c.dustCost || engine.stats.dust >= c.dustCost);
+      if (i >= 0) engine.applyEventChoice(i);
+    }
+  }
   ui.showOverlay('overlay-levelup', false);
   ui.showOverlay('overlay-shop', false);
   ui._lastBuildKey = null; ui._lastSynKey = null;
@@ -791,6 +832,8 @@ function frame(ts) {
       $('#sr-title').textContent = rp.title;
       $('#sr-why').textContent = rp.why;
       $('#sr-how').textContent = rp.how;
+      const b = $('#slow-replay .sr-head b');
+      if (b) b.textContent = observer.replayTimeScale + '×';
     }
   }
 }

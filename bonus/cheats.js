@@ -1,6 +1,6 @@
 // 回响审判 · 躲避球 2.0 —— 隐藏外挂「观测者协议 · 审判篇」
 // 核心：与引擎共用 stepSoulMotion / stepBullet / bulletHits 的可执行轨迹滚动仿真 AI。
-import { ARENA, OBSERVER_PRESETS, SKILLS } from './data.js';
+import { ARENA, OBSERVER_PRESETS, CUSTOM_MODES, SKILLS } from './data.js';
 import { stepSoulMotion, stepBullet, bulletHits } from './engine.js';
 import { hazardHit, makeAttackState, ATTACK_MAP } from './patterns.js';
 
@@ -31,6 +31,8 @@ export class ObserverProtocol {
       pathViz: false, safeViz: false, telemetry: false, magnet: false,
       autoRevive: false, dodgeBoost: false, autoReplay: false, showDecision: false,
       slowTime: 0, timeScale: 1, scoreMult: 1,
+      computePasses: 4, replayScale: 0.06, replayDur: 3.2,
+      dropRate: 1, choke: false, chokeGap: 28,
       smoothness: 2, aiProfile: 'balanced',
     };
     this.steer = { x: 1, y: 0 };
@@ -42,7 +44,9 @@ export class ObserverProtocol {
     this._microCd = 0;
     this._shieldCd = 0;
     this._decisionLock = 0;
-    this.replay = { active: false, t: 0, dur: 1.6, cd: 0, title: '', why: '', how: '', count: 0 };
+    this.replay = { active: false, t: 0, dur: 3.2, cd: 0, title: '', why: '', how: '', count: 0 };
+    this.compute = { iterations: 0, passes: 0, candidates: 0, lastPasses: [], bestRisk: 0, margin: 0, target: null };
+    this._lastBlockadePassed = 0;
   }
 
   unlock() { this.unlocked = true; return '观测者协议 · 审判篇已解锁'; }
@@ -51,6 +55,8 @@ export class ObserverProtocol {
       if (typeof this.flags[k] === 'boolean') this.flags[k] = false;
     }
     this.flags.slowTime = 0; this.flags.timeScale = 1; this.flags.scoreMult = 1;
+    this.flags.computePasses = 4; this.flags.replayScale = 0.06; this.flags.replayDur = 3.2;
+    this.flags.dropRate = 1; this.flags.choke = false; this.flags.chokeGap = 28;
     return '协议已关闭';
   }
   setFlag(k, v) { if (!(k in this.flags)) return false; this.flags[k] = v; return true; }
@@ -60,9 +66,10 @@ export class ObserverProtocol {
     return this.flags.autoPilot;
   }
   // 人类躲不掉的极限瞬间：慢动作回放 + 解释 AI 靠什么机制穿过
-  triggerReplay(title, why, how, dur = 1.6) {
+  triggerReplay(title, why, how, dur = null) {
     if (!this.flags.autoReplay || this.replay.cd > 0) return false;
-    Object.assign(this.replay, { active: true, t: 0, dur, cd: 5.0, title, why, how });
+    const d = dur ?? clamp(Number(this.flags.replayDur) || 3.2, 1.2, 8);
+    Object.assign(this.replay, { active: true, t: 0, dur: d, cd: Math.max(2.4, d * 0.9), title, why, how });
     this.replay.count++;
     return true;
   }
@@ -73,8 +80,42 @@ export class ObserverProtocol {
       if (this.replay.t >= this.replay.dur) this.replay.active = false;
     }
   }
-  get replayTimeScale() { return this.replay.active ? 0.22 : 1; }
-  decisionText() { return `✦ ${this.lastDecision || '待命'}`; }
+  get replayTimeScale() {
+    if (!this.replay.active) return 1;
+    return clamp(Number(this.flags.replayScale) || 0.06, 0.02, 0.5);
+  }
+  decisionText() {
+    let s = `✦ ${this.lastDecision || '待命'}`;
+    if (this.compute.passes > 1) {
+      s += `\n◉ 反复演算 ${this.compute.passes} 轮 / 本帧 ${this.compute.candidates} 条轨迹 · 累计 ${this.compute.iterations} 次`;
+      if (this.compute.target) s += `\n✧ 唯一突破点 (${Math.round(this.compute.target.x)}, ${Math.round(this.compute.target.y)}) · 余量 ${Math.max(0, this.compute.margin).toFixed(1)}px`;
+    }
+    return s;
+  }
+  applyCustomMode(name) {
+    const m = CUSTOM_MODES[name];
+    if (!m) return '未知自定义模式';
+    Object.assign(this.flags, m.cfg);
+    this.flags.autoPilot = true;
+    try { localStorage.setItem('echo_dodge_custom_v1', JSON.stringify({ name, cfg: m.cfg })); } catch { /* ignore */ }
+    return `已切换「${m.name}」`;
+  }
+  setCustomFlag(key, value) {
+    if (!(key in this.flags)) return;
+    this.flags[key] = value;
+    try {
+      const raw = JSON.parse(localStorage.getItem('echo_dodge_custom_v1') || '{}');
+      raw.cfg = { ...(raw.cfg || {}), [key]: value, name: '自定义' };
+      localStorage.setItem('echo_dodge_custom_v1', JSON.stringify(raw));
+    } catch { /* ignore */ }
+  }
+  loadCustom() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('echo_dodge_custom_v1') || 'null');
+      if (raw?.cfg && typeof raw.cfg === 'object') Object.assign(this.flags, raw.cfg);
+      return raw?.name || null;
+    } catch { return null; }
+  }
   applyPreset(name) {
     const p = OBSERVER_PRESETS[name];
     if (!p) return '未找到预设';
@@ -85,6 +126,13 @@ export class ObserverProtocol {
   }
   syncEngine(engine, dt = 0) {
     if (!engine) return;
+    if (engine.challenge) {
+      engine.challenge.dropRate = Math.min(engine.challenge.dropRate ?? 1, clamp(Number(this.flags.dropRate ?? 1), 0, 1));
+      if (this.flags.choke) {
+        engine.challenge.choke = true;
+        if (this.flags.chokeGap) engine.challenge.chokeGap = clamp(Number(this.flags.chokeGap), 18, 90);
+      }
+    }
     const active = Object.entries(this.flags).filter(([k, v]) =>
       (typeof v === 'boolean' && v && !['pathViz', 'safeViz', 'telemetry', 'magnet', 'showDecision', 'autoReplay'].includes(k)) ||
       (k === 'slowTime' && v > 0) || (k === 'timeScale' && v !== 1) || (k === 'scoreMult' && v !== 1));
@@ -95,18 +143,23 @@ export class ObserverProtocol {
     if (this._microCd > 0) this._microCd -= dt;
     if (this._shieldCd > 0) this._shieldCd -= dt;
     if (this._decisionLock > 0) this._decisionLock -= dt;
-    if (this.flags.autoRevive && engine.player.hp <= 0 && this.revivesLeft > 0) {
-      this.revivesLeft--;
-      const p = engine.player;
-      p.hp = Math.max(1, Math.round(p.maxHp * 0.4));
-      p.kr = 0; p.invuln = Math.max(p.invuln, 2.0);
-      engine.bullets.length = 0; engine.hazards.length = 0;
-      engine.effects.push({ kind: 'burst', x: p.x, y: p.y, t: 0, max: 0.45, r: 100 });
-      engine.markAssist('autoRevive');
-      engine.emit('revive', { left: this.revivesLeft });
-      this.lastDecision = `相位复活 · 剩余 ${this.revivesLeft} 次`;
-      this._decisionLock = 0.8;
-    }
+    if (this.flags.autoRevive && engine.player.hp <= 0 && this.revivesLeft > 0) this.useRevive(engine);
+  }
+
+  // 致命瞬间相位复活：由引擎 _hit 直接调用，避免先进入 defeat 后来不及救回
+  useRevive(engine) {
+    if (this.revivesLeft <= 0 || !engine) return false;
+    this.revivesLeft--;
+    const p = engine.player;
+    p.hp = Math.max(1, Math.round(p.maxHp * 0.4));
+    p.kr = 0; p.invuln = Math.max(p.invuln, 2.0);
+    // 延后到下一帧清理：_hit 可能在 _updateBullets 遍历中途触发，立即清空会导致索引越界
+    engine._pendingReviveClear = true;
+    engine.effects.push({ kind: 'burst', x: p.x, y: p.y, t: 0, max: 0.45, r: 100 });
+    engine.markAssist('autoRevive');
+    engine.emit('revive', { left: this.revivesLeft });
+    this.lastDecision = `相位复活 · 剩余 ${this.revivesLeft} 次`;
+    this._decisionLock = 0.8;
   }
 
   // 自动躲避 AI 自带的低频应急格挡
@@ -205,9 +258,10 @@ export class ObserverProtocol {
           const active = h.t >= h.warn;
           const rr = hitR + (p.mode === 'blue' && h.kind === 'spike' ? 4 : 0);
           if (active && hazardHit(h, soul.x, soul.y, rr)) {
-            risk += 55 * prof.risk * stepW;
-            if (step <= 3) urgent += 24;
-            if (step <= 2) fatal++;
+            const isBlock = h.kind === 'blockade';
+            risk += (isBlock ? 240 : 55) * prof.risk * stepW;
+            if (step <= 3) urgent += isBlock ? 48 : 24;
+            if (step <= (isBlock ? 4 : 2)) fatal += isBlock ? 3 : 1;
           } else if (!active) {
             const urgency = 1 - clamp((h.warn - h.t) / Math.max(0.01, h.warn), 0, 1);
             if (h.kind === 'laser') {
@@ -215,6 +269,20 @@ export class ObserverProtocol {
               if (dd < h.thickness * 0.5 + rr + 8) risk += (8 + 30 * urgency) * prof.risk * stepW;
             } else if (h.kind === 'spike' && h.gapX >= 0 && Math.abs(soul.x - h.gapX) > h.gapW * 0.5 - rr - 4) {
               risk += (5 + 26 * urgency) * prof.risk * stepW;
+            } else if (h.kind === 'blockade') {
+              // 预警期就反复预测缺口未来位置，提前对准唯一通道
+              const rem = Math.max(0, h.warn - h.t);
+              const perp = h.axis === 'v' ? soul.x : soul.y;
+              const along = h.axis === 'v' ? soul.y : soul.x;
+              const tCross = rem + Math.max(0, Math.abs(perp - h.pos) / Math.max(20, h.speed));
+              const span = h.axis === 'v' ? H : W;
+              const predGap = clamp(h.gap + h.gapDir * h.gapSpeed * (rem * 0.35 + Math.max(0, tCross - rem)),
+                h.gapW * 0.5 + 8, span - h.gapW * 0.5 - 8);
+              const off = Math.abs(along - predGap) - h.gapW * 0.5 + hitR;
+              const urgency = 1 - clamp(rem / Math.max(0.01, h.warn), 0, 1);
+              const centerOff = Math.abs(along - predGap);
+              if (off > 0) risk += (45 + 180 * urgency) * Math.min(5, off / Math.max(8, h.gapW * 0.5)) * prof.risk * stepW;
+              else risk -= (Math.min(5, -off * 0.25) + centerOff * 0.28 * (0.4 + urgency)) * stepW;
             }
           }
         }
@@ -254,6 +322,68 @@ export class ObserverProtocol {
       }
     }
     if (!best) return { x: 0, y: 0 };
+
+    // 极限模式：多轮反复演算，逐轮收窄角度并瞄准预测的唯一突破点
+    const blockades = baseHazards.filter(h => h.kind === 'blockade');
+    const extremeMode = blockades.length > 0 || !!engine.challenge?.choke || !!this.flags.choke;
+    const passLog = [];
+    let totalCandidates = angles.length;
+    let predictedTarget = null, margin = 0, crossT = 0;
+    if (extremeMode) {
+      passLog.push({ pass: 1, candidates: angles.length, risk: Math.round(best.risk), cost: Math.round(best.cost), fatal: best.fatal });
+      if (blockades.length) {
+        const h = blockades[0];
+        const rem = Math.max(0, h.warn - h.t);
+        const perp = h.axis === 'v' ? p.x : p.y;
+        const along = h.axis === 'v' ? p.y : p.x;
+        crossT = rem + Math.max(0, Math.abs(perp - h.pos) / Math.max(20, h.speed));
+        // predGap / target 在下方统一按 crossT 计算
+        const span = h.axis === 'v' ? H : W;
+        const futureGap = clamp(h.gap + h.gapDir * h.gapSpeed * (rem * 0.35 + crossT - rem),
+          h.gapW * 0.5 + 8, span - h.gapW * 0.5 - 8);
+        predictedTarget = h.axis === 'v' ? { x: h.pos + h.dir * h.speed * crossT, y: futureGap }
+          : { x: futureGap, y: h.pos + h.dir * h.speed * crossT };
+        margin = h.gapW * 0.5 - Math.abs(along - futureGap);
+      }
+      const P = clamp(Math.round(this.flags.computePasses || 4), 2, 8);
+      for (let pass = 2; pass <= P; pass++) {
+        const span = 0.65 / (pass - 1);
+        const cand = [];
+        for (let j = 0; j < 7; j++) cand.push(best.ang + (j / 6 - 0.5) * 2 * span);
+        if (predictedTarget) {
+          const ta = Math.atan2(predictedTarget.y - p.y, predictedTarget.x - p.x);
+          cand.push(ta, ta + 0.16, ta - 0.16);
+        }
+        for (const ang of cand) {
+          const r = evalCand(ang, best.jump);
+          totalCandidates++;
+          if (r.cost < best.cost) best = r;
+        }
+        passLog.push({ pass, candidates: cand.length, risk: Math.round(best.risk), cost: Math.round(best.cost), fatal: best.fatal });
+      }
+      this.compute.iterations += totalCandidates;
+      this.compute.passes = P;
+      this.compute.candidates = totalCandidates;
+      this.compute.lastPasses = passLog;
+      this.compute.bestRisk = best.risk;
+      this.compute.margin = margin;
+      this.compute.target = predictedTarget;
+      if (blockades.length && engine.stats.blockadePassed > (this._lastBlockadePassed || 0)) {
+        this._lastBlockadePassed = engine.stats.blockadePassed;
+        const h = blockades[0];
+        const steps = passLog.map(l => `第${l.pass}轮 ${l.candidates}条→风险${l.risk}`).join(' → ');
+        const rateTxt = Math.round((engine.challenge?.dropRate ?? 1) * 100);
+        this.triggerReplay(
+          '唯一突破点 · 多轮反复演算穿过',
+          `补给掉率仅 ${rateTxt}%，全场只有 1 个 ${Math.round(h.gapW)}px 移动缺口，封锁幕以 ${Math.round(h.speed)}px/s 扫过；24 个粗筛方向仅 1 条通道，人类 0.25s 反应无法对准`,
+          `AI 执行 ${P} 轮 / ${totalCandidates} 条轨迹演算：${steps}；预测 ${crossT.toFixed(2)}s 后缺口坐标并沿角速度限幅方向穿点，安全余量 ${Math.max(0, margin).toFixed(1)}px`
+        );
+      }
+    } else {
+      this.compute.passes = 1;
+      this.compute.candidates = angles.length;
+      this.compute.lastPasses = [];
+    }
 
     const outAng = curAng + clamp(wrap(best.ang - curAng), -maxStep, maxStep);
     this.steer.x = Math.cos(outAng);
@@ -343,6 +473,8 @@ export class ObserverProtocol {
       case 'replay':
         this.flags.autoReplay = !this.flags.autoReplay;
         return this.flags.autoReplay ? '极限慢放解说：开' : '极限慢放解说：关';
+      case 'limit':
+        return this.applyCustomMode('limit');
       default: return '未知指令';
     }
   }
@@ -354,6 +486,7 @@ export class ObserverProtocol {
       + `心形 ${engine.player.mode} · 判定 ${engine.hitRadius.toFixed(1)}px · 连击 ×${engine.comboMult.toFixed(2)}\n`
       + (pl ? `AI 风险 ${pl.risk.toFixed(1)} · 致命 ${pl.fatal} · 微相位 ${this.microPhases}\n` : '')
       + `生命 ${engine.player.hp}/${engine.player.maxHp} · 侵蚀 ${engine.player.kr.toFixed(1)} · 复活 ${this.revivesLeft}\n`
-      + `AI 解说 ${this.lastDecision} · 慢放回放 ${this.replay.count}`;
+      + `AI 解说 ${this.lastDecision} · 慢放回放 ${this.replay.count}`
+      + `\n演算 ${this.compute.passes} 轮 / ${this.compute.candidates} 轨迹  累计 ${this.compute.iterations}  慢放 ${this.replayTimeScale}×`;
   }
 }

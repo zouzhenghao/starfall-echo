@@ -36,10 +36,19 @@ export function spawnHazard(e, o) {
 }
 export function spawnPickup(e, o) {
   if (e.pickups.length >= 24) return;
+  const rate = Math.max(0, Math.min(1, e.challenge?.dropRate ?? 1));
+  if (rate <= 0 || (rate < 1 && !e.rng.chance(rate))) return;
   e.pickups.push({ kind: o.kind || 'star', x: o.x, y: o.y, r: 5.2, age: 0, life: o.life || 7 });
 }
 
 export function hazardHit(h, x, y, rad) {
+  if (h.kind === 'blockade') {
+    if (h.t < h.warn) return false;
+    const perp = h.axis === 'v' ? x : y;
+    const along = h.axis === 'v' ? y : x;
+    return Math.abs(perp - h.pos) < h.thickness * 0.5 + rad
+      && Math.abs(along - h.gap) > h.gapW * 0.5 - rad;
+  }
   if (h.t < h.warn || h.kind === 'portal' || h.kind === 'gravity') return false;
   if (h.kind === 'laser') {
     if (h.axis === 'h') return Math.abs(y - h.pos) < h.thickness * 0.5 + rad;

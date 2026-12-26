@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { VERSION } from '../js/data.js';
 
@@ -99,7 +99,12 @@ try {
     source: "try{localStorage.setItem('starfall_tutorial_seen_v1','1')}catch(e){}",
   });
   await send('Page.navigate', { url: baseUrl });
-  await sleep(900);
+  for (let i = 0; i < 60; i++) {
+    const ready = await evalJS(`Boolean(window.Starfall && window.Starfall.version && document.querySelector('.screen.active'))`).catch(() => false);
+    if (ready) break;
+    await sleep(100);
+  }
+  await sleep(300);
 
   console.log('星陨回响 · 浏览器端到端验收（手机 390×844）');
 
@@ -108,7 +113,7 @@ try {
     assert.equal(v.title, '星陨回响 · Starfall Echo');
     assert.equal(v.ver, VERSION);
     assert.equal(v.active, 'screen-title');
-    assert.equal(v.modes, 3);
+    assert.equal(v.modes, 4);
     assert.equal(v.navs, 6);
     const dom = await evalJS(`({ tutorialParent: document.getElementById('overlay-tutorial').parentElement.id, resultParent: document.getElementById('overlay-result').parentElement.id })`);
     assert.notEqual(dom.tutorialParent, 'overlay-result', '新手引导浮层不得嵌套在结算浮层内');
@@ -172,8 +177,11 @@ try {
     assert.equal(r.state, 'levelup');
     assert.equal(r.visible, true);
     assert.equal(r.cards, 3);
-    await evalJS(`document.querySelector('.up-card').click()`);
-    await sleep(80);
+    for (let i = 0; i < 8; i++) {
+      if (await evalJS(`Starfall.engine.state`) !== 'levelup') break;
+      await evalJS(`document.querySelector('.up-card')?.click()`);
+      await sleep(60);
+    }
     const s = await evalJS(`({ state: Starfall.engine.state, hidden: document.getElementById('overlay-levelup').classList.contains('hidden') })`);
     assert.equal(s.state, 'playing');
     assert.equal(s.hidden, true);
@@ -377,7 +385,7 @@ try {
     assert.equal(r.autoReplay, true);
     assert.equal(r.showDecision, true);
     assert.equal(r.god, false);
-    await evalJS(`Starfall.observer.triggerReplay('全方向必中 · 微相位', '所有候选方向均会碰撞', 'AI 逐帧仿真并触发极限相位穿透')`);
+    await evalJS(`(() => { const o=Starfall.observer; o.replay.active=false; o.replay.cd=0; o.triggerReplay('全方向必中 · 微相位', '所有候选方向均会碰撞', 'AI 逐帧仿真并触发极限相位穿透'); })()`);
     await sleep(160);
     const s = await evalJS(`(() => ({
       active: Starfall.observer.replay.active,
@@ -387,10 +395,37 @@ try {
       how: document.getElementById('sr-how').textContent,
     }))()`);
     assert.equal(s.active, true);
-    assert.equal(s.scale, 0.22);
+    assert.equal(s.scale, 0.06);
     assert.equal(s.banner, true);
     assert.ok(s.why.includes('碰撞') && s.how.includes('AI'));
     await evalJS(`Starfall.observer.tickReplay(3); Starfall.observer.applyPreset('reset')`);
+    return true;
+  });
+
+  await check('自定义模式：唯一突破点 / 零补给 / 轨迹开关 / 超慢放 / 演算轮数', async () => {
+    await evalJS(`Starfall.observer.unlock(); document.getElementById('btn-observer').click()`);
+    await evalJS(`document.querySelector('.obs-custom[data-custom="pure"]').click()`);
+    let r = await evalJS(`(() => ({ path: Starfall.observer.flags.pathViz, danger: Starfall.observer.flags.dangerViz,
+      choke: Starfall.observer.flags.choke, custom: document.querySelectorAll('.obs-custom').length }))()`);
+    assert.equal(r.path, false);
+    assert.equal(r.danger, false);
+    assert.equal(r.choke, true);
+    assert.equal(r.custom, 4);
+    await evalJS(`document.querySelector('.obs-pills[data-obs-group="replayScale"] button[data-val="0.04"]').click()`);
+    await evalJS(`document.querySelector('.obs-pills[data-obs-group="computePasses"] button[data-val="8"]').click()`);
+    assert.equal(await evalJS(`Starfall.observer.flags.replayScale`), 0.04);
+    assert.equal(await evalJS(`Starfall.observer.flags.computePasses`), 8);
+    await evalJS(`document.getElementById('btn-observer-close').click(); document.getElementById('btn-obs-limit').click()`);
+    await evalJS(`Starfall.go('title'); Starfall.startRun('main', 'ranger')`);
+    r = await evalJS(`(() => ({ drop: Starfall.engine.challenge.dropRate, choke: Starfall.engine.challenge.choke,
+      pass: Starfall.observer.flags.computePasses, scale: Starfall.observer.flags.replayScale,
+      drops: Starfall.engine.drops.length }))()`);
+    assert.equal(r.drop, 0);
+    assert.equal(r.choke, true);
+    assert.equal(r.pass, 6);
+    assert.equal(r.scale, 0.04);
+    assert.equal(r.drops, 0);
+    await evalJS(`Starfall.observer.applyPreset('reset'); Starfall.startRun('main','ranger'); Starfall.observer.setAutoPilot(true)`);
     return true;
   });
 
@@ -567,6 +602,7 @@ try {
   console.log(`\n结果：${passed} 项全部通过 · 控制台 0 错误`);
 } finally {
   try { ws?.close(); } catch {}
+  if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(chrome.pid)], { stdio: 'ignore' });
   chrome.kill('SIGKILL');
   server.close();
   try { fs.rmSync(userDir, { recursive: true, force: true }); } catch {}

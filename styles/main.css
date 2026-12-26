@@ -440,7 +440,7 @@ b { font-weight: 700; }
   bottom: calc(72px + var(--safe-b)); max-width: 88vw; text-align: center;
   font-size: 11px; font-weight: 800; letter-spacing: .02em; color: #b8ffe2;
   background: rgba(6, 26, 28, .86); border: 1px solid rgba(142, 245, 194, .55);
-  border-radius: 999px; padding: 5px 14px; white-space: nowrap;
+  border-radius: 12px; padding: 5px 14px; white-space: pre-line; line-height: 1.5;
   box-shadow: 0 0 18px rgba(142, 245, 194, .18); pointer-events: none;
 }
 .slow-replay {
@@ -508,6 +508,11 @@ b { font-weight: 700; }
   border-radius: 9px; background: rgba(199,140,255,.1); border: 1px solid rgba(199,140,255,.35); color: #e6d7ff;
 }
 .obs-preset:hover, .obs-preset.active { background: rgba(199,140,255,.28); border-color: #c78cff; color: #fff; }
+.obs-custom {
+  flex: 1 1 130px; padding: 7px 6px; font-size: 11px; font-weight: 700;
+  border-radius: 8px; background: rgba(142,245,194,.08); border: 1px solid rgba(142,245,194,.34); color: #cffbe7;
+}
+.obs-custom:hover, .obs-custom.active { background: rgba(142,245,194,.24); border-color: #8ef5c2; color: #fff; }
 .shop-panel .levelup-head .levelup-tag { color: #c78cff; }
 .observer-head { text-align: center; margin-bottom: 14px; }
 .observer-kicker {

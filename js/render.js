@@ -73,6 +73,7 @@ export class Renderer {
     const view = { x0: -ox - 80, y0: -oy - 80, x1: w - ox + 80, y1: h - oy + 80 };
 
     this._drawHazards(ctx, engine, view);
+    this._drawBlockades(ctx, engine, view);
     this._drawVortexes(ctx, engine, view);
     this._drawDrops(ctx, engine, view);
     this._drawEnemies(ctx, engine, view);
@@ -177,6 +178,67 @@ export class Renderer {
         ctx.fillStyle = g;
         ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.radius, 0, Math.PI * 2); ctx.fill();
       }
+    }
+  }
+
+  // 唯一突破点封锁幕：红橙能量幕 + 青色缺口 + AI 预测穿点标记
+  _drawBlockades(ctx, engine, view) {
+    for (const h of engine.hazards) {
+      if (h.kind !== 'blockade') continue;
+      const active = h.t >= h.warn;
+      const a = active ? 0.86 : 0.28 + 0.42 * (h.t / h.warn);
+      const half = h.gapWidth / 2;
+      const lo = h.gap - half, hi = h.gap + half;
+      ctx.save();
+      if (h.axis === 'v') {
+        const s1 = Math.max(view.y0, -900), e1 = Math.min(lo, view.y1);
+        const s2 = Math.max(hi, view.y0), e2 = Math.min(view.y1, 900);
+        ctx.fillStyle = `rgba(255,72,92,${a * 0.24})`;
+        ctx.strokeStyle = `rgba(255,120,110,${a})`;
+        ctx.lineWidth = active ? 3 : 1.5;
+        if (!active) ctx.setLineDash([8, 6]);
+        for (const [y0, y1] of [[s1, e1], [s2, e2]]) {
+          if (y1 <= y0) continue;
+          ctx.fillRect(h.pos - 8, y0, 16, y1 - y0);
+          ctx.beginPath(); ctx.moveTo(h.pos, y0); ctx.lineTo(h.pos, y1); ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        ctx.strokeStyle = `rgba(94,231,255,${active ? 0.95 : 0.6})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(h.pos - 12, lo); ctx.lineTo(h.pos + 12, lo);
+        ctx.moveTo(h.pos - 12, hi); ctx.lineTo(h.pos + 12, hi); ctx.stroke();
+        ctx.fillStyle = `rgba(142,245,194,${active ? 0.95 : 0.45})`;
+        ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+        ctx.fillText('唯一突破点', h.pos, h.gap - half - 10);
+      } else {
+        const s1 = Math.max(view.x0, -900), e1 = Math.min(lo, view.x1);
+        const s2 = Math.max(hi, view.x0), e2 = Math.min(view.x1, 900);
+        ctx.fillStyle = `rgba(255,72,92,${a * 0.24})`;
+        ctx.strokeStyle = `rgba(255,120,110,${a})`;
+        ctx.lineWidth = active ? 3 : 1.5;
+        if (!active) ctx.setLineDash([8, 6]);
+        for (const [x0, x1] of [[s1, e1], [s2, e2]]) {
+          if (x1 <= x0) continue;
+          ctx.fillRect(x0, h.pos - 8, x1 - x0, 16);
+          ctx.beginPath(); ctx.moveTo(x0, h.pos); ctx.lineTo(x1, h.pos); ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        ctx.strokeStyle = `rgba(94,231,255,${active ? 0.95 : 0.6})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(lo, h.pos - 12); ctx.lineTo(lo, h.pos + 12);
+        ctx.moveTo(hi, h.pos - 12); ctx.lineTo(hi, h.pos + 12); ctx.stroke();
+        ctx.fillStyle = `rgba(142,245,194,${active ? 0.95 : 0.45})`;
+        ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+        ctx.fillText('唯一突破点', h.gap, h.pos - half - 10);
+      }
+      const tgt = engine.observer?.compute?.target;
+      if (engine.observer?.flags?.pathViz && tgt) {
+        ctx.fillStyle = '#8ef5c2';
+        ctx.beginPath(); ctx.arc(tgt.x, tgt.y, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(142,245,194,.6)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(tgt.x, tgt.y, 10, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
     }
   }
 

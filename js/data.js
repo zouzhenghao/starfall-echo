@@ -389,7 +389,7 @@ export const EVENT_CHOICES = [
   },
 ];
 
-export const VERSION = '1.6.0';
+export const VERSION = '1.7.0';
 
 // 星环商船：每 150 秒空投信标，拾取后以本局星尘交易
 export const SHIP_OFFERS = [
@@ -428,3 +428,14 @@ export const DIFFICULTIES = [
     bossHp: 2.25, bossDmg: 1.68, bossRate: 1.55, xp: 1.5, dust: 2.6, elite: 1.7, dodgeCd: 0.48, score: 3.2 },
 ];
 export const DIFFICULTY_MAP = Object.fromEntries(DIFFICULTIES.map(d => [d.id, d]));
+
+// AI 极限挑战规则：道具极度稀缺 + 周期封锁只留唯一移动突破点。
+// 这些参数只作用于显式开启挑战的局，不影响常规游玩。
+export const CHALLENGE_MODES = {
+  standard: { id: 'standard', name: '常规', desc: '正常掉落与走位空间',
+    dropRate: 1, choke: false, chokeGap: 60, chokePeriod: 24, chokeSpeed: 190, gapSpeed: 110 },
+  bridge: { id: 'bridge', name: '零补给 · 独木桥', desc: '道具掉率 4% · 周期封锁只留 1 个移动缺口',
+    dropRate: 0.04, choke: true, chokeGap: 44, chokePeriod: 22, chokeSpeed: 210, gapSpeed: 130 },
+  limit: { id: 'limit', name: 'AI 极限演算', desc: '道具掉率 0% · 唯一窄缺口 + 极速封锁，只有反复演算才能穿过',
+    dropRate: 0, choke: true, chokeGap: 36, chokePeriod: 16, chokeSpeed: 260, gapSpeed: 165 },
+};

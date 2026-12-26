@@ -77,7 +77,7 @@
 
       <!-- 人类躲不掉的瞬间：慢动作回放解说 -->
       <div id="slow-replay" class="slow-replay hidden">
-        <div class="sr-head">◉ 人类躲不掉的瞬间 · 慢动作回放 <b>0.22×</b></div>
+        <div class="sr-head">◉ 人类躲不掉的瞬间 · 慢动作回放 <b>0.06×</b></div>
         <div id="sr-title" class="sr-title"></div>
         <div class="sr-line"><span>为什么躲不掉：</span><em id="sr-why"></em></div>
         <div class="sr-line"><span>AI 怎么通过：</span><em id="sr-how"></em></div>
@@ -146,6 +146,9 @@
           <button id="btn-obs-spectacle" class="obs-spectacle" title="锁定极度困难 + 纯 AI 极限走位 + 轨迹热区 + 人类躲不掉瞬间慢动作解说">
             <span>◉</span><span><strong>AI 观赏模式</strong><small>极度困难 · 不开无敌 · 人类躲不掉时自动慢放讲解</small></span><em>一键进入</em>
           </button>
+          <button id="btn-obs-limit" class="obs-spectacle" title="零补给 + 唯一突破点 + 6 轮反复演算 + 0.04× 超慢动作讲解">
+            <span>◎</span><span><strong>AI 极限演算</strong><small>道具归零 · 唯一缺口 · 反复计算 · 超慢放讲解</small></span><em>一键进入</em>
+          </button>
           <div class="obs-preset-row">
           <button class="obs-preset" data-preset="spectacle">◉ AI 观赏</button>
           <button class="obs-preset" data-preset="sightseeing">♥ 轻松观光</button>
@@ -197,6 +200,47 @@
           </div>
         </div>
         <div class="observer-section">
+          <div class="observer-label">自定义模式 · 一键方案</div>
+          <div class="obs-preset-row">
+            <button class="obs-custom" data-custom="bridge">♧ 零补给 · 独木桥</button>
+            <button class="obs-custom" data-custom="limit">◎ AI 极限演算</button>
+            <button class="obs-custom" data-custom="pure">☾ 纯享无轨迹</button>
+            <button class="obs-custom" data-custom="speedrun">⚡ 极速演算</button>
+          </div>
+          <div class="observer-grid" style="margin-top:8px">
+            <button class="obs-toggle" data-obs="choke" title="周期性全屏封锁，只留 1 个移动缺口">◈ 唯一突破点 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="pathViz" title="显示 AI 轨迹与预测穿点">▤ 显示轨迹 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="safeViz" title="显示危险热区">◎ 危险热区 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="showDecision" title="显示 AI 演算轮数与决策">✦ 演算解说 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="autoReplay" title="人类躲不掉瞬间自动超慢放并讲解">◉ 超慢放讲解 <em>OFF</em></button>
+          </div>
+          <div class="observer-row"><span>慢放倍速</span>
+            <div class="obs-pills" data-obs-group="replayScale">
+              <button data-val="0.04">0.04×</button><button data-val="0.06" class="active">0.06×</button><button data-val="0.1">0.10×</button><button data-val="0.22">0.22×</button>
+            </div>
+          </div>
+          <div class="observer-row"><span>慢放时长</span>
+            <div class="obs-pills" data-obs-group="replayDur">
+              <button data-val="2.4">2.4 秒</button><button data-val="3.2" class="active">3.2 秒</button><button data-val="5">5 秒</button>
+            </div>
+          </div>
+          <div class="observer-row"><span>演算轮数</span>
+            <div class="obs-pills" data-obs-group="computePasses">
+              <button data-val="2">2 轮</button><button data-val="4" class="active">4 轮</button><button data-val="6">6 轮</button><button data-val="8">8 轮</button>
+            </div>
+          </div>
+          <div class="observer-row"><span>道具掉率</span>
+            <div class="obs-pills" data-obs-group="dropRate">
+              <button data-val="0">0%</button><button data-val="0.04">4%</button><button data-val="0.25">25%</button><button data-val="1" class="active">100%</button>
+            </div>
+          </div>
+          <div class="observer-row"><span>突破点宽度</span>
+            <div class="obs-pills" data-obs-group="chokeGap">
+              <button data-val="22">22px</button><button data-val="28" class="active">28px</button><button data-val="40">40px</button><button data-val="60">60px</button>
+            </div>
+          </div>
+        </div>
+        <div class="observer-section">
           <div class="observer-label">战场指令</div>
           <div class="observer-grid">
             <button class="obs-action" data-action="clearBullets">☄ 清空弹幕</button>
@@ -208,6 +252,7 @@
             <button class="obs-action" data-action="revive">♥ 相位复活</button>
             <button class="obs-action" data-action="spectacle">◉ 切换观赏模式</button>
             <button class="obs-action" data-action="replay">⌛ 慢放解说切换</button>
+            <button class="obs-action" data-action="limit">◎ 切换 AI 极限演算</button>
           </div>
         </div>
       </details>

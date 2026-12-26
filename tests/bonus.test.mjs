@@ -15,7 +15,7 @@ const advance = (e, sec, input = {}) => { for (let i = 0; i < sec * 60; i++) e.s
 console.log('=== 回响审判 · 躲避球 2.0 逻辑单测 ===');
 
 test('数据表与招式库规模', () => {
-  assert.equal(VERSION, '2.0.0');
+  assert.equal(VERSION, '2.2.0');
   assert.equal(DIFFICULTIES.length, 5);
   assert.equal(DIFFICULTY_MAP.singularity.aiOnly, true);
   assert.equal(Object.keys(HEART_MODES).length, 3);
@@ -187,12 +187,56 @@ test('极限慢放回放与 AI 通过机制解说', () => {
   const ok = obs.triggerReplay('测试瞬间', '人类躲不掉', 'AI 用轨迹仿真与微相位通过');
   assert.equal(ok, true);
   assert.equal(obs.replay.active, true);
-  assert.equal(obs.replayTimeScale, 0.22);
+  assert.equal(obs.replayTimeScale, 0.06);
   assert.ok(obs.replay.why.includes('人类') && obs.replay.how.includes('AI'));
   assert.ok(obs.decisionText().includes('✦'));
-  obs.tickReplay(2.0);
+  obs.tickReplay(4.0);
   assert.equal(obs.replay.active, false);
   assert.equal(obs.replayTimeScale, 1);
+});
+
+test('自定义模式：唯一突破点 / 零补给 / 多轮反复演算 / 超慢放', () => {
+  const obs = new ObserverProtocol();
+  const msg = obs.applyCustomMode('limit');
+  assert.ok(msg.includes('AI 极限演算'));
+  assert.equal(obs.flags.dropRate, 0);
+  assert.equal(obs.flags.choke, true);
+  assert.equal(obs.flags.computePasses, 6);
+  assert.equal(obs.flags.replayScale, 0.04);
+  assert.equal(obs.flags.replayDur, 5);
+  const e = new DodgeEngine({ difficulty: 'singularity', seed: 7, observer: obs,
+    challenge: { dropRate: 0, choke: true, chokeGap: 34, chokePeriod: 15, chokeSpeed: 100, gapSpeed: 62 } });
+  obs.syncEngine(e, 0);
+  for (let i = 0; i < 60 * 16 && e.stats.blockades < 1; i++) e.step(1 / 60, { x: 0, y: 0 });
+  const b = e.hazards.find(h => h.kind === 'blockade');
+  assert.ok(b, '极限模式应生成唯一突破点封锁幕');
+  assert.equal(e.pickups.length, 0, '零补给不应生成任何拾取物');
+  e.player.invuln = 99;
+  let sawTarget = false;
+  for (let i = 0; i < 60 * 3 && (!sawTarget || obs.compute.iterations < 150); i++) {
+    obs.tickReplay(1 / 60); obs.syncEngine(e, 1 / 60);
+    e.step(1 / 60, obs.autoInput(e, 1 / 60));
+    if (obs.compute.target) sawTarget = true;
+  }
+  assert.ok(obs.compute.passes >= 6, 'AI 应执行 6 轮反复演算');
+  assert.ok(obs.compute.iterations > 100, 'AI 应累计多轮轨迹计算');
+  assert.ok(sawTarget, 'AI 应预测唯一突破点坐标');
+  obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过');
+  assert.equal(obs.replayTimeScale, 0.04, '自定义慢放应为 0.04×');
+  assert.equal(obs.replay.dur, 5);
+});
+
+test('相位复活在弹幕遍历中途触发不应崩溃', () => {
+  const obs = new ObserverProtocol();
+  obs.applyCustomMode('limit');
+  const e = new DodgeEngine({ difficulty: 'singularity', seed: 11, observer: obs });
+  obs.syncEngine(e, 0);
+  e.player.hp = 1; e.player.invuln = 0;
+  for (let i = 0; i < 60; i++) spawnBall(e, { x: e.player.x - 40 + i * 0.5, y: e.player.y, vx: 90, vy: 0, r: 4 });
+  e.step(1 / 60, {});
+  assert.ok(e.player.hp > 0, '复活后应继续存活');
+  assert.equal(obs.revivesLeft, 2);
+  assert.equal(e.state, 'playing');
 });
 
 console.log(`\n结果：${passed} 组全部通过`);
