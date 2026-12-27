@@ -226,6 +226,9 @@ export class GameEngine {
   }
   get areaMult() { return this.char.area * (1 + this.relicSum('area')) * this.boonEffects.areaMult; }
   get moveSpeed() { return this.char.speed * (1 + this.relicSum('move') + this.talent.move + this.runMods.move + this.boonEffects.chrono * 0.4); }
+  // 极度困难压力阶：随时间分阶加压（非必死，封锁缺口与生成宽限不变），AI 同步解锁更高演算等级
+  get observerTier() { return this.difficulty === 'singularity' ? Math.min(4, Math.floor(this.time / 40)) : 0; }
+  get pressureMult() { return 1 + this.observerTier * 0.09; }
   get pickupRadius() { return 78 * (1 + this.relicSum('pickup') + this.talent.pickup + this.runMods.pickup + this.cheatMagnet) * this.boonEffects.pickupMult * (this.activeEvent?.id === 'gravity' ? 1.8 : 1) * (this.char.id === 'engineer' ? 1.4 : 1); }
   get xpMult() { return this.char.xp * (1 + this.relicSum('xp') + this.runMods.xp) * this.boonEffects.xpMult; }
   get critChance() { return clamp(0.05 + this.relicSum('crit') + this.boonEffects.crit + (this.talent.crit || 0) + this.cheatCrit + (this.player.critBonus > 0 ? 0.35 : 0), 0, 1); }
@@ -715,7 +718,7 @@ export class GameEngine {
     const t = this.time;
     const bi = this.biome;
     const over = Math.max(0, t - MAIN_DURATION);
-    let rate = (0.76 + t / 32 + over / 20) * this.diff.spawn;
+    let rate = (0.76 + t / 32 + over / 20) * this.diff.spawn * this.pressureMult;
     if (this.activeEvent && this.activeEvent.id === 'swarm') rate *= 2;
     if (this.enemies.length > 220) rate *= 0.35;
     if (this.mode === 'main' && this.bossSchedule[this.bossSchedule.length - 1]?.defeated) rate *= 0.25;
@@ -1530,7 +1533,8 @@ export class GameEngine {
   _fireEnemyBullet(x, y, angle, speed, damage, color) {
     if (this.ebullets.length > 300) this.ebullets.shift();
     this.ebullets.push({
-      x, y, vx: Math.cos(angle) * speed * this.diff.bulletSpeed, vy: Math.sin(angle) * speed * this.diff.bulletSpeed,
+      x, y, vx: Math.cos(angle) * speed * this.diff.bulletSpeed * this.pressureMult,
+      vy: Math.sin(angle) * speed * this.diff.bulletSpeed * this.pressureMult,
       damage: Math.round(damage * this.diff.bulletDmg), radius: 6, color, life: 5.5,
     });
   }

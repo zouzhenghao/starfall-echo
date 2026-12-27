@@ -1,5 +1,5 @@
 // 回响审判 · 躲避球 2.0 —— 无剧情连续弹幕躲避数据表
-export const VERSION = '2.3.0';
+export const VERSION = '2.4.0';
 export const ARENA = { w: 360, h: 216 };
 export const SOUL_BASE = { speed: 132, radius: 5.2, hitRadius: 2.9, gravity: 560, jump: 255 };
 
@@ -81,24 +81,24 @@ export const OBSERVER_PRESETS = {
   stress:      { name: '极限压测', desc: '自动躲避 + 2× 弹速 + 遥测', flags: { autoPilot: true, timeScale: 2, pathViz: true, telemetry: true, autoSkill: true } },
   spectacle:   { name: 'AI 观赏', desc: '纯 AI 极限走位 + 轨迹/热区 + 中文解说 + 人类躲不掉瞬间慢放回放，不开无敌',
     flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: true, autoSkill: true } },
-  limit:       { name: 'AI 极限演算', desc: '零补给 + 唯一突破点 + 6 轮反复演算 + 0.04× 超慢放讲解',
+  limit:       { name: 'AI 极限演算', desc: '零补给 + 唯一突破点 + 6 轮反复演算 + 0.18× 流畅慢放讲解',
     flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: true, autoSkill: true, autoRevive: true,
-      dropRate: 0, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.04, replayDur: 5.0 } },
+      dropRate: 0, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.18, replayDur: 3.2 } },
   reset:       { name: '全部关闭', desc: '关闭所有辅助能力', flags: {} },
 };
 
 // 自定义模式：与观测者面板一一对应，配置跨局持久化
 export const CUSTOM_MODES = {
   bridge: { name: '零补给 · 独木桥', desc: '掉率 4% · 34px 唯一缺口 · 4 轮演算',
-    cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 4, replayScale: 0.06, replayDur: 3.2,
+    cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
       pathViz: true, safeViz: true, showDecision: true, autoReplay: true, autoSkill: true } },
-  limit: { name: 'AI 极限演算', desc: '掉率 0% · 34px 窄缺口 · 6 轮演算 · 0.04× 超慢放',
-    cfg: { dropRate: 0, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.04, replayDur: 5.0,
+  limit: { name: 'AI 极限演算', desc: '掉率 0% · 34px 窄缺口 · 6 轮演算 · 0.18× 流畅慢放',
+    cfg: { dropRate: 0, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
       pathViz: true, safeViz: true, showDecision: true, autoReplay: true, autoSkill: true, autoRevive: true } },
-  pure: { name: '纯享 · 无轨迹', desc: '唯一突破点 + 超慢放，但不显示轨迹与热区',
-    cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 4, replayScale: 0.06, replayDur: 3.2,
+  pure: { name: '纯享 · 无轨迹', desc: '唯一突破点 + 流畅慢放，但不显示轨迹与热区',
+    cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
       pathViz: false, safeViz: false, showDecision: true, autoReplay: true, autoSkill: true } },
-  speedrun: { name: '极速演算', desc: '2× 弹速 + 0.04× 超慢放，看高速下 AI 如何穿点',
-    cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.04, replayDur: 5.0,
+  speedrun: { name: '极速演算', desc: '2× 弹速 + 0.18× 慢放，看高速下 AI 如何穿点',
+    cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
       timeScale: 2, pathViz: true, safeViz: true, showDecision: true, autoReplay: true, autoSkill: true } },
 };

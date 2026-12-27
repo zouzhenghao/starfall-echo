@@ -677,7 +677,7 @@ test('v1.7：AI 极限演算 · 零补给 / 唯一突破点 / 多轮反复演算
   assert.equal(obs.flags.dropRate, 0);
   assert.equal(obs.flags.choke, true);
   assert.equal(obs.flags.computePasses, 6);
-  assert.equal(obs.flags.replayScale, 0.04);
+  assert.equal(obs.flags.replayScale, 0.18);
   const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 404, difficulty: 'singularity',
     challenge: { dropRate: 0, choke: true, chokeGap: 36, chokePeriod: 10, chokeSpeed: 260, gapSpeed: 165 } });
   obs.syncEngine(e, 0);
@@ -698,8 +698,8 @@ test('v1.7：AI 极限演算 · 零补给 / 唯一突破点 / 多轮反复演算
   assert.ok(obs.compute.iterations > 120, 'AI 应累计多轮轨迹计算');
   assert.ok(obs.compute.target, 'AI 应预测唯一突破点坐标');
   obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过');
-  assert.equal(obs.replayTimeScale, 0.04);
-  assert.equal(obs.replay.dur, 5);
+  assert.equal(obs.replayTimeScale, 0.18);
+  assert.equal(obs.replay.dur, 3.2);
 });
 
 test('v1.7：星域奇遇选完后重置计时器，不会反复触发卡死', () => {
@@ -714,6 +714,47 @@ test('v1.7：星域奇遇选完后重置计时器，不会反复触发卡死', (
   assert.ok(e.eventChoiceTimer > 100, '奇遇计时器必须重置');
   e.step(1 / 60, {});
   assert.equal(e.state, 'playing', '下一帧不应再次弹出奇遇');
+});
+
+test('v1.9：慢放精准触发（普通难度不误报，极难局不漏报）', () => {
+  const obs = new ObserverProtocol();
+  obs.applyPreset('spectacle');
+  const normal = new GameEngine({ mode: 'main', charId: 'ranger', seed: 606 });
+  obs.syncEngine(normal, 0);
+  assert.equal(obs.humanGate(normal).ok, false, '标准难度不应宣称人类躲不掉');
+  assert.equal(obs.triggerReplay('普通闪避', '人类躲不掉', 'AI 闪避'), false);
+  assert.ok(obs.replay.suppressed >= 1);
+  const sing = new GameEngine({ mode: 'main', charId: 'ranger', seed: 606, difficulty: 'singularity' });
+  obs.syncEngine(sing, 0);
+  obs.replay.cd = 0;
+  assert.equal(obs.humanGate(sing).ok, true);
+  assert.equal(obs.triggerReplay('极难唯一走廊', '人类躲不掉', 'AI 演算'), true);
+  assert.equal(obs.replay.active, true);
+  assert.equal(obs.replayTimeScale, 0.22);
+});
+
+test('v1.9：极度困难压力阶与观测者等级同步升级（非必死）', () => {
+  const obs = new ObserverProtocol();
+  obs.applyPreset('spectacle');
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 707, difficulty: 'singularity' });
+  obs.setFlag('choke', true);
+  obs.syncEngine(e, 0);
+  assert.equal(e.observerTier, 0);
+  assert.equal(e.pressureMult, 1);
+  e.time = 125;
+  assert.equal(e.observerTier, 3);
+  assert.ok(e.pressureMult > 1.2, '压力阶应提高刷怪与弹速');
+  assert.ok(e.pressureMult < 1.5, '加压必须有上限，不得必死');
+  let sawPause = false;
+  e.player.invuln = 999;
+  for (let i = 0; i < 60 * 4; i++) {
+    obs.tickReplay(1 / 60); obs.syncEngine(e, 1 / 60);
+    e.step(1 / 60, obs.autoInput(e, 1 / 60));
+    e.drainEvents();
+    if (obs.compute.throttle < 0.7) sawPause = true;
+  }
+  assert.ok(obs.compute.passes >= 6, '观测者等级应提高演算轮数');
+  assert.ok(sawPause, 'AI 应真实推算驻足/缓行');
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

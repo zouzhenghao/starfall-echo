@@ -155,11 +155,15 @@ export class DodgeEngine {
   emit(type, data = {}) { this.events.push({ type, ...data }); }
   drainEvents() { const out = this.events; this.events = []; return out; }
 
+  // 极度困难压力阶：每 30 秒升一阶（上限 4 阶），弹速/密度额外加压但保留唯一可解通道
+  get observerTier() { return this.diff.id === 'singularity' ? Math.min(4, Math.floor(this.time / 30)) : 0; }
   get speedNow() {
-    return this.diff.bulletSpeed * (1 + Math.min(1.15, this.time / 140 * this.diff.ramp)) * (1 + (this.phase - 1) * 0.035);
+    return this.diff.bulletSpeed * (1 + Math.min(1.15, this.time / 140 * this.diff.ramp))
+      * (1 + (this.phase - 1) * 0.035) * (1 + this.observerTier * 0.08);
   }
   get densityNow() {
-    return this.diff.density * (1 + Math.min(1.25, this.time / 120 * this.diff.ramp)) * (1 + (this.phase - 1) * 0.04);
+    return this.diff.density * (1 + Math.min(1.25, this.time / 120 * this.diff.ramp))
+      * (1 + (this.phase - 1) * 0.04) * (1 + this.observerTier * 0.07);
   }
   get combo() { return Math.min(5, this.stats.maxCombo); }
   get comboMult() { return 1 + this.combo * 0.25; }

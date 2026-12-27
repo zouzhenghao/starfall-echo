@@ -229,7 +229,7 @@ $('#btn-obs-limit').addEventListener('click', () => {
   speed = observer.flags.speed;
   if (engine) observer.syncEngine(engine, 0);
   toggleObserverPanel(false);
-  ui.toast('◎ AI 极限演算已开启 · 零补给 / 唯一突破点 / 6 轮反复演算 / 0.04× 超慢放', 3400);
+  ui.toast('◎ AI 极限演算已开启 · 零补给 / 唯一突破点 / 6 轮反复演算 / 0.18× 流畅慢放', 3400);
   refreshObserverPanel();
 });
 $('#btn-observer-close').addEventListener('click', () => toggleObserverPanel());

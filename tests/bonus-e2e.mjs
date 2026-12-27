@@ -278,7 +278,7 @@ try {
       how: document.getElementById('sr-how').textContent,
     }))()`);
     assert.equal(s.active, true);
-    assert.equal(s.scale, 0.06);
+    assert.equal(s.scale, 0.22);
     assert.equal(s.banner, true);
     assert.ok(s.why.includes('碰撞') && s.how.includes('AI'));
     await screenshot('shot-bonus-3-replay.jpg');
@@ -294,9 +294,9 @@ try {
     assert.equal(r.safe, false, '纯享模式应关闭热区');
     assert.equal(r.choke, true);
     assert.equal(r.custom, 4);
-    await evalJS(`document.querySelector('.obs-pills[data-obs-group="replayScale"] button[data-val="0.04"]').click()`);
+    await evalJS(`document.querySelector('.obs-pills[data-obs-group="replayScale"] button[data-val="0.12"]').click()`);
     await evalJS(`document.querySelector('.obs-pills[data-obs-group="computePasses"] button[data-val="8"]').click()`);
-    assert.equal(await evalJS(`EchoDodge.observer.flags.replayScale`), 0.04);
+    assert.equal(await evalJS(`EchoDodge.observer.flags.replayScale`), 0.12);
     assert.equal(await evalJS(`EchoDodge.observer.flags.computePasses`), 8);
     await evalJS(`document.getElementById('btn-observer-close').click(); document.getElementById('btn-obs-spectacle').click()`);
     await evalJS(`EchoDodge.startRun()`);
@@ -308,7 +308,7 @@ try {
     assert.equal(lim.drop, 0);
     assert.equal(lim.choke, true);
     assert.equal(lim.pass, 6);
-    assert.equal(lim.scale, 0.04);
+    assert.equal(lim.scale, 0.18);
     return true;
   });
 

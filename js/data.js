@@ -389,7 +389,7 @@ export const EVENT_CHOICES = [
   },
 ];
 
-export const VERSION = '1.8.0';
+export const VERSION = '1.9.0';
 
 // 星环商船：每 150 秒空投信标，拾取后以本局星尘交易
 export const SHIP_OFFERS = [

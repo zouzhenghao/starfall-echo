@@ -385,6 +385,7 @@ try {
     assert.equal(r.autoReplay, true);
     assert.equal(r.showDecision, true);
     assert.equal(r.god, false);
+    await evalJS(`Starfall.startRun('main', 'ranger')`);
     await evalJS(`(() => { const o=Starfall.observer; o.replay.active=false; o.replay.cd=0; o.triggerReplay('全方向必中 · 微相位', '所有候选方向均会碰撞', 'AI 逐帧仿真并触发极限相位穿透'); })()`);
     await sleep(160);
     const s = await evalJS(`(() => ({
@@ -395,7 +396,7 @@ try {
       how: document.getElementById('sr-how').textContent,
     }))()`);
     assert.equal(s.active, true);
-    assert.equal(s.scale, 0.06);
+    assert.equal(s.scale, 0.22);
     assert.equal(s.banner, true);
     assert.ok(s.why.includes('碰撞') && s.how.includes('AI'));
     await evalJS(`Starfall.observer.tickReplay(3); Starfall.observer.applyPreset('reset')`);
@@ -411,9 +412,9 @@ try {
     assert.equal(r.danger, false);
     assert.equal(r.choke, true);
     assert.equal(r.custom, 4);
-    await evalJS(`document.querySelector('.obs-pills[data-obs-group="replayScale"] button[data-val="0.04"]').click()`);
+    await evalJS(`document.querySelector('.obs-pills[data-obs-group="replayScale"] button[data-val="0.12"]').click()`);
     await evalJS(`document.querySelector('.obs-pills[data-obs-group="computePasses"] button[data-val="8"]').click()`);
-    assert.equal(await evalJS(`Starfall.observer.flags.replayScale`), 0.04);
+    assert.equal(await evalJS(`Starfall.observer.flags.replayScale`), 0.12);
     assert.equal(await evalJS(`Starfall.observer.flags.computePasses`), 8);
     await evalJS(`document.getElementById('btn-observer-close').click(); document.getElementById('btn-obs-limit').click()`);
     await evalJS(`Starfall.go('title'); Starfall.startRun('main', 'ranger')`);
@@ -423,7 +424,7 @@ try {
     assert.equal(r.drop, 0);
     assert.equal(r.choke, true);
     assert.equal(r.pass, 6);
-    assert.equal(r.scale, 0.04);
+    assert.equal(r.scale, 0.18);
     assert.equal(r.drops, 0);
     await evalJS(`Starfall.observer.applyPreset('reset'); Starfall.startRun('main','ranger'); Starfall.observer.setAutoPilot(true)`);
     return true;

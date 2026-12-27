@@ -180,6 +180,7 @@ test('相同种子与输入完全确定性', () => {
 test('极限慢放回放与 AI 通过机制解说', () => {
   const obs = new ObserverProtocol();
   const e = new DodgeEngine({ difficulty: 'singularity', seed: 42, observer: obs });
+  obs.syncEngine(e, 0);
   assert.ok(obs.applyPreset('spectacle').includes('AI 观赏'));
   assert.equal(obs.flags.autoReplay, true);
   assert.equal(obs.flags.showDecision, true);
@@ -187,7 +188,7 @@ test('极限慢放回放与 AI 通过机制解说', () => {
   const ok = obs.triggerReplay('测试瞬间', '人类躲不掉', 'AI 用轨迹仿真与微相位通过');
   assert.equal(ok, true);
   assert.equal(obs.replay.active, true);
-  assert.equal(obs.replayTimeScale, 0.06);
+  assert.equal(obs.replayTimeScale, 0.22);
   assert.ok(obs.replay.why.includes('人类') && obs.replay.how.includes('AI'));
   assert.ok(obs.decisionText().includes('✦'));
   obs.tickReplay(4.0);
@@ -202,8 +203,8 @@ test('自定义模式：唯一突破点 / 零补给 / 多轮反复演算 / 超�
   assert.equal(obs.flags.dropRate, 0);
   assert.equal(obs.flags.choke, true);
   assert.equal(obs.flags.computePasses, 6);
-  assert.equal(obs.flags.replayScale, 0.04);
-  assert.equal(obs.flags.replayDur, 5);
+  assert.equal(obs.flags.replayScale, 0.18);
+  assert.equal(obs.flags.replayDur, 3.2);
   const e = new DodgeEngine({ difficulty: 'singularity', seed: 7, observer: obs,
     challenge: { dropRate: 0, choke: true, chokeGap: 34, chokePeriod: 15, chokeSpeed: 100, gapSpeed: 62 } });
   obs.syncEngine(e, 0);
@@ -222,8 +223,8 @@ test('自定义模式：唯一突破点 / 零补给 / 多轮反复演算 / 超�
   assert.ok(obs.compute.iterations > 100, 'AI 应累计多轮轨迹计算');
   assert.ok(sawTarget, 'AI 应预测唯一突破点坐标');
   obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过');
-  assert.equal(obs.replayTimeScale, 0.04, '自定义慢放应为 0.04×');
-  assert.equal(obs.replay.dur, 5);
+  assert.equal(obs.replayTimeScale, 0.18, '极限模式慢放应为 0.18× 流畅区间');
+  assert.equal(obs.replay.dur, 3.2);
 });
 
 test('相位复活在弹幕遍历中途触发不应崩溃', () => {
@@ -238,6 +239,61 @@ test('相位复活在弹幕遍历中途触发不应崩溃', () => {
   assert.ok(e.player.hp > 0, '复活后应继续存活');
   assert.equal(obs.revivesLeft, 2);
   assert.equal(e.state, 'playing');
+});
+
+test('慢放精准触发：普通难度不误报，极难局不漏报', () => {
+  const obs = new ObserverProtocol();
+  obs.applyPreset('spectacle');
+  const normal = new DodgeEngine({ difficulty: 'normal', seed: 3, observer: obs });
+  obs.syncEngine(normal, 0);
+  assert.equal(obs.humanGate(normal).ok, false, '标准难度不应宣称人类躲不掉');
+  assert.equal(obs.triggerReplay('普通闪避', '人类躲不掉', 'AI 闪避'), false);
+  assert.ok(obs.replay.suppressed >= 1, '应记录误报抑制次数');
+  const sing = new DodgeEngine({ difficulty: 'singularity', seed: 3, observer: obs });
+  obs.syncEngine(sing, 0);
+  assert.equal(obs.humanGate(sing).ok, true, '极度困难必须允许慢放');
+  assert.equal(obs.triggerReplay('极难唯一路径', '人类躲不掉', 'AI 演算'), true);
+  assert.equal(obs.replay.active, true);
+});
+
+test('最强 AI 支持驻足与变速推算（非一直满速乱走）', () => {
+  const obs = new ObserverProtocol();
+  obs.applyPreset('spectacle');
+  const e = new DodgeEngine({ difficulty: 'singularity', seed: 17, observer: obs });
+  obs.syncEngine(e, 0);
+  let sawPause = false, sawSlow = false;
+  for (let i = 0; i < 60 * 12; i++) {
+    obs.tickReplay(1 / 60); obs.syncEngine(e, 1 / 60);
+    const input = obs.autoInput(e, 1 / 60);
+    if (obs.compute.throttle < 0.12) sawPause = true;
+    if (obs.compute.throttle < 0.7) sawSlow = true;
+    e.step(1 / 60, input);
+    if (e.state !== 'playing') break;
+  }
+  assert.ok(sawPause || sawSlow, 'AI 应实际推算并采用驻足/缓行，而非一直满速');
+  assert.equal(e.stats.hits, 0, '驻足/变速候选不应破坏零伤');
+});
+
+test('v2.4：极度困难压力阶与观测者等级同步升级（非必死）', () => {
+  const obs = new ObserverProtocol();
+  obs.applyPreset('spectacle');
+  const e = new DodgeEngine({ difficulty: 'singularity', seed: 23, observer: obs });
+  obs.setFlag('choke', true);
+  obs.syncEngine(e, 0);
+  const s0 = e.speedNow;
+  assert.equal(e.observerTier, 0);
+  e.time = 95;
+  assert.equal(e.observerTier, 3);
+  assert.ok(e.speedNow > s0 * 1.2, '压力阶应提高弹速');
+  assert.ok(e.speedNow < s0 * 3.2, '含时间 ramp 与压力阶的总弹速必须有上限，不得必死');
+  obs.syncEngine(e, 0);
+  e.player.invuln = 999;
+  for (let i = 0; i < 60 * 3; i++) {
+    obs.tickReplay(1 / 60); obs.syncEngine(e, 1 / 60);
+    e.step(1 / 60, obs.autoInput(e, 1 / 60));
+  }
+  assert.ok(obs.compute.passes >= 7, '观测者等级应提高演算轮数');
+  assert.ok(obs.decisionText().includes('观测者 Lv.'), '决策栏应显示观测者等级');
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

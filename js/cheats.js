@@ -76,16 +76,16 @@ export const FLAG_LABELS = {
 // 自定义模式：可反复调参，轨迹/热区/解说/慢放全部可单独开关
 export const CUSTOM_MODES = {
   bridge: { name: '零补给 · 独木桥', desc: '掉率 4% · 44px 唯一缺口 · 4 轮演算',
-    cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 4, replayScale: 0.06, replayDur: 3.2,
+    cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
       pathViz: true, dangerViz: true, showDecision: true, autoReplay: true } },
-  limit: { name: 'AI 极限演算', desc: '掉率 0% · 36px 窄缺口 · 6 轮演算 · 0.04× 超慢放',
-    cfg: { dropRate: 0, choke: true, chokeGap: 36, computePasses: 6, replayScale: 0.04, replayDur: 5.0,
+  limit: { name: 'AI 极限演算', desc: '掉率 0% · 36px 窄缺口 · 6 轮演算 · 0.18× 慢放',
+    cfg: { dropRate: 0, choke: true, chokeGap: 36, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
       pathViz: true, dangerViz: true, showDecision: true, autoReplay: true } },
-  pure: { name: '纯享 · 无轨迹', desc: '唯一突破点 + 超慢放，但不显示轨迹与热区',
-    cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 4, replayScale: 0.06, replayDur: 3.2,
+  pure: { name: '纯享 · 无轨迹', desc: '唯一突破点 + 流畅慢放，但不显示轨迹与热区',
+    cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
       pathViz: false, dangerViz: false, showDecision: true, autoReplay: true } },
-  speedrun: { name: '极速演算', desc: '4× 战斗倍速 + 0.04× 超慢放，看高速下 AI 如何穿点',
-    cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 6, replayScale: 0.04, replayDur: 5.0,
+  speedrun: { name: '极速演算', desc: '4× 战斗倍速 + 0.18× 慢放，看高速下 AI 如何穿点',
+    cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
       speed: 4, pathViz: true, dangerViz: true, showDecision: true, autoReplay: true } },
 };
 
@@ -112,10 +112,10 @@ export class ObserverProtocol {
       autoRevive: false,
       perfectGuard: false,
       autoReplay: false,
-      // 自定义模式参数：轨迹/热区/解说由用户自由开关，慢放可压到 0.04×
+      // 自定义模式参数：轨迹/热区/解说由用户自由开关，慢放保持在流畅区间
       computePasses: 4,
-      replayScale: 0.06,
-      replayDur: 3.2,
+      replayScale: 0.22,
+      replayDur: 2.4,
       dropRate: 1,
       choke: false,
       chokeGap: 44,
@@ -145,7 +145,7 @@ export class ObserverProtocol {
     this.metrics = { turnDeg: 0, throttle: 0.6, jitter: 0, trail: 0 };
     this.predicted = [];
     this.revivesLeft = 3;
-    this.replay = { active: false, t: 0, dur: 3.2, cd: 0, title: '', why: '', how: '', count: 0 };
+    this.replay = { active: false, t: 0, dur: 2.4, cd: 0, title: '', why: '', how: '', count: 0, suppressed: 0 };
     this.compute = { iterations: 0, passes: 0, candidates: 0, lastPasses: [], bestRisk: 0, margin: 0, target: null, totalMs: 0 };
     this._lastBlockadePassed = 0;
     this.lastDecision = '待命';
@@ -169,7 +169,7 @@ export class ObserverProtocol {
       magnet: false, critForce: false, timeFreeze: false, shieldLoop: false,
       pathViz: false, dangerViz: false, showDecision: false, slowMo: false,
       autoRevive: false, perfectGuard: false, autoReplay: false,
-      computePasses: 4, replayScale: 0.06, replayDur: 3.2, dropRate: 1, choke: false, chokeGap: 44,
+      computePasses: 4, replayScale: 0.22, replayDur: 2.4, dropRate: 1, choke: false, chokeGap: 44,
       dmgMult: 1, fireRate: 1, speed: 1, aiProfile: 'balanced', smoothness: 2,
     };
     try { localStorage.removeItem(UNLOCK_KEY); } catch { /* ignore */ }
@@ -211,7 +211,7 @@ export class ObserverProtocol {
     this.smoothnessMetric = 1;
     this.predicted = [];
     this.revivesLeft = 3;
-    this.replay = { active: false, t: 0, dur: 3.2, cd: 0, title: '', why: '', how: '', count: 0 };
+    this.replay = { active: false, t: 0, dur: 2.4, cd: 0, title: '', why: '', how: '', count: 0, suppressed: 0 };
     this.compute = { iterations: 0, passes: 0, candidates: 0, lastPasses: [], bestRisk: 0, margin: 0, target: null, totalMs: 0 };
     this._lastBlockadePassed = 0;
     this.lastDecision = '待命';
@@ -227,7 +227,7 @@ export class ObserverProtocol {
       magnet: false, critForce: false, timeFreeze: false, shieldLoop: false,
       pathViz: false, dangerViz: false, showDecision: false, slowMo: false,
       autoRevive: false, perfectGuard: false, autoReplay: false,
-      computePasses: 4, replayScale: 0.06, replayDur: 3.2, dropRate: 1, choke: false, chokeGap: 44,
+      computePasses: 4, replayScale: 0.22, replayDur: 2.4, dropRate: 1, choke: false, chokeGap: 44,
       dmgMult: 1, fireRate: 1, speed: 1, aiProfile: 'balanced', smoothness: 2,
     };
     const cfg = {
@@ -239,7 +239,7 @@ export class ObserverProtocol {
         autoReplay: true, telemetry: true, smoothness: 3, aiProfile: 'cautious', speed: 1 },
       limit: { autoPilot: true, autoUlt: true, pathViz: true, dangerViz: true, showDecision: true,
         autoReplay: true, telemetry: true, smoothness: 3, aiProfile: 'cautious', speed: 1,
-        dropRate: 0, choke: true, chokeGap: 36, computePasses: 6, replayScale: 0.04, replayDur: 5.0 },
+        dropRate: 0, choke: true, chokeGap: 36, computePasses: 6, replayScale: 0.18, replayDur: 3.2 },
       reset: {},
     }[name];
     if (!cfg) return '未知预设';
@@ -269,7 +269,12 @@ export class ObserverProtocol {
   loadCustom() {
     try {
       const raw = JSON.parse(localStorage.getItem('starfall_custom_mode_v1') || 'null');
-      if (raw?.cfg && typeof raw.cfg === 'object') Object.assign(this.flags, raw.cfg);
+      if (raw?.cfg && typeof raw.cfg === 'object') {
+        // 旧存档的 0.04×/0.06× 过慢档迁移到流畅区间，避免慢放时观感卡顿
+        if (typeof raw.cfg.replayScale === 'number' && raw.cfg.replayScale < 0.12) raw.cfg.replayScale = 0.22;
+        if (typeof raw.cfg.replayDur === 'number' && raw.cfg.replayDur > 3.2) raw.cfg.replayDur = 2.4;
+        Object.assign(this.flags, raw.cfg);
+      }
       return raw?.name || null;
     } catch { return null; }
   }
@@ -278,14 +283,27 @@ export class ObserverProtocol {
   setAutoPilot(on) {
     this.setFlag('autoPilot', !!on);
     this.setFlag('autoUlt', !!on);
-    return on ? '自动游玩已开启（含自动选卡与自动大招）' : '自动游玩已关闭';
+    if (on) this.setFlag('autoReplay', true);
+    return on ? '自动游玩已开启（含自动选卡、自动大招与极难慢放讲解）' : '自动游玩已关闭';
+  }
+
+  // 人类不可达闸门：普通难度的常规闪避人类也能做到，只有极难/极限窄缺口/零补给/物理无解才慢放
+  humanGate(engine = this._engine, level = 'hardcore') {
+    const ch = engine?.challenge || {};
+    const singularity = engine?.difficulty === 'singularity';
+    const gap = ch.chokeGap ?? this.flags.chokeGap ?? 44;
+    const narrow = !!ch.choke && gap <= 44;
+    const scarce = (ch.dropRate ?? this.flags.dropRate ?? 1) <= 0.04;
+    if (singularity || narrow || scarce) return { ok: true, grade: 'extreme' };
+    return { ok: false, grade: 'normal' };
   }
 
   // 人类躲不掉的极限瞬间：自动慢动作回放，并说明 AI 靠什么机制通过
-  triggerReplay(title, why, how, dur = null) {
+  triggerReplay(title, why, how, dur = null, level = 'hardcore') {
     if (!this.flags.autoReplay || this.replay.cd > 0) return false;
-    const d = dur ?? clamp(Number(this.flags.replayDur) || 3.2, 1.2, 8);
-    Object.assign(this.replay, { active: true, t: 0, dur: d, cd: Math.max(2.4, d * 0.9), title, why, how });
+    if (!this.humanGate(this._engine, level).ok) { this.replay.suppressed++; return false; }
+    const d = dur ?? clamp(Number(this.flags.replayDur) || 2.4, 1.2, 6);
+    Object.assign(this.replay, { active: true, t: 0, dur: d, cd: Math.max(2.0, d * 0.85), title, why, how });
     this.replay.count++;
     this.onToast(`◉ ${title} · ${this.replayTimeScale}× 慢动作讲解`);
     return true;
@@ -299,7 +317,7 @@ export class ObserverProtocol {
   }
   get replayTimeScale() {
     if (!this.replay.active) return 1;
-    return clamp(Number(this.flags.replayScale) || 0.06, 0.02, 0.5);
+    return clamp(Number(this.flags.replayScale) || 0.22, 0.12, 0.45);
   }
 
   // 自动游玩遇到星环商船时自行挑选性价比最高的一项并离场，避免托管卡在商店
@@ -315,6 +333,7 @@ export class ObserverProtocol {
   // 每步注入引擎：所有生效能力都会为本局打上永久辅助标记
   syncEngine(engine, dt) {
     if (!engine) return;
+    this._engine = engine;
     engine.observer = this;
     // 自定义/极限模式下把道具掉率与唯一突破点规则实时同步给引擎
     if (engine.challenge) {
@@ -506,17 +525,29 @@ export class ObserverProtocol {
     const maxOmega = prof.maxOmega * (sm.omega / 3.6) * (invEscape ? 3.6 : 1.75);
     const response = sm.response * (invEscape ? 2.6 : 1.25);
     const omegaAlpha = 1 - Math.exp(-SIM_STEP * sm.spring);
+    const thrAlpha = 1 - Math.exp(-SIM_STEP * sm.throttleResp);
     this.predicted.length = 0;
 
-    let bestAngle = steerAngle, bestCost = Infinity, bestRisk = 0, bestUrgent = 0, bestFatal = 0;
+    let bestAngle = steerAngle, bestThr = 1, bestCost = Infinity, bestRisk = 0, bestUrgent = 0, bestFatal = 0;
     let currentRisk = 0, currentUrgent = 0, currentFatal = 0;
 
-    for (let i = 0; i < CAND; i++) {
-      const targetAngle = steerAngle + ((i / (CAND - 1)) - 0.5) * TAU;
+    // 方向 × 油门：驻足(thr=0) / 缓行(0.45) / 全速(1) 同构仿真，静止躲弹同样是真实可执行路径
+    // 但有追击兵贴近时必须全速脱离，避免驻足被接触伤害（保持 ≤1% 容错率）
+    const nearFoe = foes.some(e => dist2sq(p.x - e.x, p.y - e.y) < 95 * 95);
+    const cands = [];
+    for (let i = 0; i < CAND; i++) cands.push({ ang: steerAngle + ((i / (CAND - 1)) - 0.5) * TAU, thr: 1 });
+    if (!nearFoe) {
+      cands.push({ ang: steerAngle, thr: 0 });
+      for (let i = 0; i < 4; i++) cands.push({ ang: steerAngle + (i / 4) * TAU, thr: 0.45 });
+    }
+    const curThr = this.throttle ?? 1;
+
+    for (let i = 0; i < cands.length; i++) {
+      const { ang: targetAngle, thr: targetThr } = cands[i];
       const turn = Math.abs(angleDiff(steerAngle, targetAngle));
-      let cost = turn * turn * (invEscape ? 0.04 : 0.35);
+      let cost = turn * turn * (invEscape ? 0.04 : 0.35) + Math.abs(targetThr - curThr) * 2.5;
       let risk = 0, urgent = 0, fatal = 0;
-      let simAngle = steerAngle, simOmega = this.omega;
+      let simAngle = steerAngle, simOmega = this.omega, simThr = curThr;
       let sx = p.x, sy = p.y;
 
       for (let step = 1; step <= SIM_N; step++) {
@@ -525,8 +556,9 @@ export class ObserverProtocol {
         const wantOmega = clamp(dAng * response, -maxOmega, maxOmega);
         simOmega += (wantOmega - simOmega) * omegaAlpha;
         simAngle += clamp(simOmega * SIM_STEP, -maxOmega * SIM_STEP, maxOmega * SIM_STEP);
-        sx += Math.cos(simAngle) * moveSpd * SIM_STEP;
-        sy += Math.sin(simAngle) * moveSpd * SIM_STEP;
+        simThr += (targetThr - simThr) * thrAlpha;
+        sx += Math.cos(simAngle) * moveSpd * simThr * SIM_STEP;
+        sy += Math.sin(simAngle) * moveSpd * simThr * SIM_STEP;
         const stepW = 1 + (step / SIM_N) * 0.5; // 越近的碰撞越致命
 
         for (const b of bullets) {
@@ -541,7 +573,7 @@ export class ObserverProtocol {
             if (step <= 3 && d < b.radius + pRad) fatal++;
           }
           if (i === 0 && this.flags.telemetry && tt <= 0.5 && this.predicted.length < 16) {
-            this.predicted.push({ x1: b.x, y1: b.y, x2: bx, y2: by, w: w });
+            this.predicted.push({ x1: b.x, y1: b.y, x2: bx, y2: by, w: smoothFalloff(d, safe, safe + 18) });
           }
         }
         for (const e of foes) {
@@ -599,7 +631,7 @@ export class ObserverProtocol {
         cost -= (1 - best / 480) * prof.pickup * 1.2;
       }
       if (i === 0) { currentRisk = risk; currentUrgent = urgent; currentFatal = fatal; }
-      if (cost < bestCost) { bestCost = cost; bestAngle = targetAngle; bestRisk = risk; bestUrgent = urgent; bestFatal = fatal; }
+      if (cost < bestCost) { bestCost = cost; bestAngle = targetAngle; bestThr = targetThr; bestRisk = risk; bestUrgent = urgent; bestFatal = fatal; }
     }
 
     // 极限模式：多轮反复演算，逐轮缩小角度窗口并瞄准预测的唯一突破点
@@ -625,17 +657,19 @@ export class ObserverProtocol {
         this.compute.margin = 0;
       }
 
-      const evalRefined = targetAngle => {
+      const evalRefined = (targetAngle, targetThr = 1) => {
         const turn = Math.abs(angleDiff(steerAngle, targetAngle));
-        let cost = turn * turn * (invEscape ? 0.04 : 0.3), risk = 0, urgent = 0, fatal = 0;
-        let simAngle = steerAngle, simOmega = this.omega, sx = p.x, sy = p.y;
+        let cost = turn * turn * (invEscape ? 0.04 : 0.3) + Math.abs(targetThr - curThr) * 2.5;
+        let risk = 0, urgent = 0, fatal = 0;
+        let simAngle = steerAngle, simOmega = this.omega, simThr = curThr, sx = p.x, sy = p.y;
         for (let step = 1; step <= SIM_N; step++) {
           const tt = step * SIM_STEP;
           const wantOmega = clamp(angleDiff(simAngle, targetAngle) * response, -maxOmega * 1.5, maxOmega * 1.5);
           simOmega += (wantOmega - simOmega) * omegaAlpha;
           simAngle += clamp(simOmega * SIM_STEP, -maxOmega * 1.5 * SIM_STEP, maxOmega * 1.5 * SIM_STEP);
-          sx += Math.cos(simAngle) * moveSpd * SIM_STEP;
-          sy += Math.sin(simAngle) * moveSpd * SIM_STEP;
+          simThr += (targetThr - simThr) * thrAlpha;
+          sx += Math.cos(simAngle) * moveSpd * simThr * SIM_STEP;
+          sy += Math.sin(simAngle) * moveSpd * simThr * SIM_STEP;
           const stepW = 1 + (step / SIM_N) * 0.5;
           for (const b of bullets) {
             const d = Math.hypot(sx - (b.x + b.vx * tt), sy - (b.y + b.vy * tt));
@@ -677,10 +711,11 @@ export class ObserverProtocol {
           }
           cost += smoothFalloff(Math.hypot(sx, sy), 300, 560) * 2.2;
         }
-        return { ang: targetAngle, cost, risk, urgent, fatal };
+        return { ang: targetAngle, thr: targetThr, cost, risk, urgent, fatal };
       };
 
-      const P = clamp(Math.round(this.flags.computePasses || 4), 2, 8);
+      // 观测者随压力阶同步升级：演算轮数 +tier（最高 8 轮），保持非必死而人类不可达
+      const P = clamp(Math.round(this.flags.computePasses || 4) + (engine.observerTier || 0), 2, 8);
       for (let pass = 2; pass <= P; pass++) {
         const span = 0.58 / (pass - 1);
         const angles = [];
@@ -689,11 +724,16 @@ export class ObserverProtocol {
           const ta = Math.atan2(this.compute.target.y - p.y, this.compute.target.x - p.x);
           angles.push(ta, ta + 0.14, ta - 0.14);
         }
-        for (const ang of angles) {
-          const r = evalRefined(ang);
-          totalCandidates++;
-          if (r.cost < bestCost) {
-            bestCost = r.cost; bestAngle = r.ang; bestRisk = r.risk; bestUrgent = r.urgent; bestFatal = r.fatal;
+        for (let ai = 0; ai < angles.length; ai++) {
+          const ang = angles[ai];
+          const thrSet = (pass === 2 && ai < 2 && !nearFoe) ? [bestThr, 0, 0.45, 1] : [bestThr];
+          for (const thr of thrSet) {
+            const r = evalRefined(ang, thr);
+            totalCandidates++;
+            if (r.cost < bestCost) {
+              bestCost = r.cost; bestAngle = r.ang; bestThr = r.thr;
+              bestRisk = r.risk; bestUrgent = r.urgent; bestFatal = r.fatal;
+            }
           }
         }
         passLog.push({ pass, candidates: angles.length, risk: Math.round(bestRisk), cost: Math.round(bestCost), fatal: bestFatal });
@@ -714,7 +754,8 @@ export class ObserverProtocol {
         this.triggerReplay(
           '唯一突破点 · 多轮反复演算穿过',
           `道具掉率仅 ${rateTxt}%，全场只有 1 个 ${Math.round(h.gapWidth)}px 移动缺口，封锁幕以 ${Math.round(h.speed)}px/s 扫过；17 个粗筛方向仅 1 条通道，人类 0.25s 反应不可能对准`,
-          `AI 本帧执行 ${P} 轮 / ${totalCandidates} 条轨迹演算：${steps}；预测 ${tHit.toFixed(2)}s 后缺口坐标并沿角速度限幅方向穿点，余量 ${Math.max(0, this.compute.margin).toFixed(1)}px`
+          `AI 本帧执行 ${P} 轮 / ${totalCandidates} 条轨迹演算：${steps}；预测 ${tHit.toFixed(2)}s 后缺口坐标并沿角速度限幅方向穿点，余量 ${Math.max(0, this.compute.margin).toFixed(1)}px`,
+          null, 'extreme'
         );
       }
     } else {
@@ -729,9 +770,9 @@ export class ObserverProtocol {
     this.omega += (omegaTarget - this.omega) * (1 - Math.exp(-dt * sm.spring));
     const nextAngle = steerAngle + clamp(this.omega * dt, -maxOmega * dt, maxOmega * dt);
     this.steer = { x: Math.cos(nextAngle), y: Math.sin(nextAngle) };
-    // 仿真与真实输出统一按全速前进（起步仍由 throttleResp 平滑加速），
-    // 避免「仿真按全速算、实际只跑 0.84 倍」导致被贴近速度的追击兵追上
-    this.throttle += (1 - this.throttle) * (1 - Math.exp(-dt * sm.throttleResp));
+    // 仿真与真实输出统一按同一油门平滑推进：驻足 / 缓行 / 全速都严格同构
+    this.throttle += (bestThr - this.throttle) * (1 - Math.exp(-dt * sm.throttleResp));
+    this.compute.throttle = this.throttle;
 
     // 精准紧急闪避：仅在必中风险迫近且存在更优安全方向时触发
     this.dodgeHold = Math.max(0, this.dodgeHold - dt);
@@ -742,7 +783,8 @@ export class ObserverProtocol {
     }
     let dodge = false;
     if (p.dodgeCd <= 0 && p.invuln <= 0 && this.dodgeHold <= 0
-      && (currentUrgent > 10 || (nearFoeDist < 52 && bestRisk < 120)) && Math.abs(diff) > 0.1) {
+      && (currentUrgent > 10 || nearFoeDist < 28 || (nearFoeDist < 52 && bestRisk < 120))
+      && Math.abs(diff) > 0.1) {
       this.steer = { x: Math.cos(bestAngle), y: Math.sin(bestAngle) };
       this.dodgeBias = { x: Math.cos(bestAngle), y: Math.sin(bestAngle), t: 0.28, dur: 0.28 };
       dodge = true;
@@ -751,14 +793,15 @@ export class ObserverProtocol {
       if (currentUrgent > 10) this.triggerReplay(
         '必中弹幕 · 极限闪避',
         '人类反应约 0.25 秒，且此时原方向已被弹道封死',
-        'AI 逐帧滚动仿真 0.48 秒轨迹，提前识别危险窗口，沿角速度限幅方向瞬时闪避并获得 0.55 秒无敌脱离'
+        'AI 逐帧滚动仿真 0.48 秒轨迹，提前识别危险窗口，沿角速度限幅方向瞬时闪避并获得 0.55 秒无敌脱离',
+        null, 'hardcore'
       );
     }
 
     // 极限反射（观测者协议辅助能力）：仅当仿真确认所有方向在 0.24s 内均会命中、
     // 且闪避冷却未就绪时，触发短暂无敌微相位规避；极度困难下启用观测者极限接口。
     const singularity = engine.difficulty === 'singularity';
-    this._microCd = Math.max(0, (this._microCd || 0) - dt);
+    this._microCd = Math.max(0, (this._microCd || 0) - dt * (1 + (engine.observerTier || 0) * 0.08));
     const microNeed = singularity ? 1 : 2;
     if (currentFatal >= microNeed && bestFatal >= microNeed && p.dodgeCd > 0 && p.invuln <= 0 && this._microCd <= 0) {
       this._microCd = singularity ? 3.0 : 8.0;
@@ -770,7 +813,19 @@ export class ObserverProtocol {
       this.triggerReplay(
         singularity ? '观测者极限相位 · 穿透无解' : '全方向必中 · 极限微相位',
         '仿真确认所有候选方向在 0.24 秒内都会碰撞，且闪避冷却未就绪',
-        `AI 在碰撞前一帧触发 ${singularity ? '0.42' : '0.32'} 秒极限相位穿透，随后立刻接回最安全的仿真轨迹；人类没有这一帧窗口`
+        `AI 在碰撞前一帧触发 ${singularity ? '0.42' : '0.32'} 秒极限相位穿透，随后立刻接回最安全的仿真轨迹；人类没有这一帧窗口`,
+        null, 'unreachable'
+      );
+    }
+
+    // 极难局漏报兜底：即使未遇到封锁穿点，只要极难条件成立且出现必中窗口/唯一可行方向，也自动慢放讲解
+    if (!this.replay.active && this.replay.cd <= 0 && this.humanGate(engine, 'hardcore').ok
+      && (currentFatal >= 1 || bestFatal >= 1 || currentUrgent > 10)) {
+      this.triggerReplay(
+        '极难唯一走廊 · 多轮演算求解',
+        `当前处于${singularity ? '极度困难（AI 专属）' : '零补给 / 唯一突破点'}局，危险窗口 ${currentUrgent.toFixed(1)} 级、${currentFatal} 处必中碰撞，人类 0.25s 反应窗口不足`,
+        `AI 执行 ${this.compute.passes} 轮 / ${this.compute.candidates} 条角速度限幅轨迹演算，收敛至风险 ${Math.round(bestRisk)} 的唯一走廊后平滑转向穿过`,
+        null, 'extreme'
       );
     }
 
@@ -941,6 +996,8 @@ export class ObserverProtocol {
   decisionText(engine) {
     if (!engine) return '';
     let s = `✦ ${this.lastDecision || '待命'}`;
+    const tier = engine.observerTier || 0;
+    if (tier > 0) s += `\n◈ 压力阶 ${tier} · 观测者 Lv.${tier + 1}（演算轮数 +${tier}，非必死可解）`;
     if (this.compute.passes > 1) {
       s += `\n◉ 反复演算 ${this.compute.passes} 轮 / 本帧 ${this.compute.candidates} 条轨迹 · 累计 ${this.compute.iterations} 次`;
       if (this.compute.target) s += `\n✧ 唯一突破点 (${Math.round(this.compute.target.x)}, ${Math.round(this.compute.target.y)}) · 安全余量 ${Math.max(0, this.compute.margin).toFixed(1)}px`;

@@ -100,6 +100,7 @@ function startRun({ diff = null, seed = null } = {}) {
     chokeGap: observer.flags.chokeGap,
   } : null;
   engine = new DodgeEngine({ difficulty, seed, observer, challenge });
+  observer.syncEngine(engine, 0);
   renderer.shake = 0;
   paused = false; hitStreak = 0;
   save.runs++; persist();
@@ -382,7 +383,10 @@ $$('.obs-toggle, .obs-hero').forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.obs;
   observer.setFlag(k, !observer.flags[k]);
   if (['choke', 'pathViz', 'safeViz', 'showDecision', 'autoReplay'].includes(k)) observer.setCustomFlag(k, observer.flags[k]);
-  if (k === 'autoPilot' && observer.flags.autoPilot) observer.flags.autoSkill = true;
+  if (k === 'autoPilot' && observer.flags.autoPilot) {
+    observer.flags.autoSkill = true;
+    observer.flags.autoReplay = true;
+  }
   observer.syncEngine(engine, 0);
   refreshObserverPanel();
   toast(`${b.querySelector('strong')?.textContent || b.textContent.trim()}：${observer.flags[k] ? '开启' : '关闭'}`);
