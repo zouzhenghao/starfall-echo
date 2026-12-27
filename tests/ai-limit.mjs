@@ -72,7 +72,7 @@ for (const seed of SEEDS) {
   if (e.state !== 'defeat') mAlive++;
   mIters += obs.compute.iterations;
   mBlock += e.stats.blockadePassed;
-  mDrops += e.drops.length;
+  mDrops += e.drops.filter(d => d.kind !== 'xp').length;
   mReplays += obs.replay.count;
   mHuman += h.time;
   console.log(`  主游戏 seed ${seed}: AI ${e.state !== 'defeat' ? '存活' : '失守'} ${e.time.toFixed(0)}s / 穿过 ${e.stats.blockadePassed} 次封锁 / 演算 ${obs.compute.iterations} 次 / 慢放 ${obs.replay.count} 次；人类 ${h.time.toFixed(1)}s 阵亡`);

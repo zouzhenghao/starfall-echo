@@ -94,6 +94,8 @@ export class ObserverProtocol {
     this.onUnlock = onUnlock;
     this.onToast = onToast;
     this.unlocked = false;
+    // 仅当本会话主动启用极限/自定义规则时为真；刷新后恢复的参数不会污染正常游玩
+    this._challengeArmed = false;
     try { this.unlocked = localStorage.getItem(UNLOCK_KEY) === 'active'; } catch { /* ignore */ }
     this.flags = {
       god: false,
@@ -172,6 +174,7 @@ export class ObserverProtocol {
       computePasses: 4, replayScale: 0.22, replayDur: 2.4, dropRate: 1, choke: false, chokeGap: 44,
       dmgMult: 1, fireRate: 1, speed: 1, aiProfile: 'balanced', smoothness: 2,
     };
+    this._challengeArmed = false;
     try { localStorage.removeItem(UNLOCK_KEY); } catch { /* ignore */ }
     this.onToast('观测者协议已关闭');
   }
@@ -184,6 +187,8 @@ export class ObserverProtocol {
   setFlag(key, value) {
     if (!(key in this.flags)) return;
     this.flags[key] = value;
+    if (key === 'choke' && value === true) this._challengeArmed = true;
+    if (key === 'choke' && value === false && (this.flags.dropRate ?? 1) >= 1) this._challengeArmed = false;
     if (value && !['telemetry', 'speed', 'aiProfile', 'smoothness', 'pathViz', 'dangerViz', 'showDecision'].includes(key)
       && !(key === 'dmgMult' || key === 'fireRate') && !this.activeFlags.includes(key)) {
       this.activeFlags.push(key);
@@ -244,6 +249,7 @@ export class ObserverProtocol {
     }[name];
     if (!cfg) return '未知预设';
     Object.assign(this.flags, base, cfg);
+    this._challengeArmed = (cfg.dropRate !== undefined && cfg.dropRate < 1) || cfg.choke === true;
     return `已套用「${OBSERVER_PRESETS[name].name}」预设`;
   }
 
@@ -252,6 +258,7 @@ export class ObserverProtocol {
     const m = CUSTOM_MODES[name];
     if (!m) return '未知自定义模式';
     Object.assign(this.flags, m.cfg);
+    this._challengeArmed = true;
     this.setFlag('autoPilot', true);
     this.setFlag('autoUlt', true);
     try { localStorage.setItem('starfall_custom_mode_v1', JSON.stringify({ name, cfg: m.cfg })); } catch { /* ignore */ }
@@ -260,6 +267,8 @@ export class ObserverProtocol {
   setCustomFlag(key, value) {
     if (!(key in this.flags)) return;
     this.flags[key] = value;
+    if ((key === 'dropRate' && Number(value) < 1) || (key === 'choke' && value === true)) this._challengeArmed = true;
+    if (key === 'dropRate' && Number(value) >= 1 && !this.flags.choke) this._challengeArmed = false;
     try {
       const raw = JSON.parse(localStorage.getItem('starfall_custom_mode_v1') || '{}');
       raw.cfg = { ...(raw.cfg || {}), [key]: value, name: '自定义' };

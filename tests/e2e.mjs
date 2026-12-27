@@ -425,7 +425,7 @@ try {
     assert.equal(r.choke, true);
     assert.equal(r.pass, 6);
     assert.equal(r.scale, 0.18);
-    assert.equal(r.drops, 0);
+    assert.equal(r.drops, 0, '极限模式结束时场上不应残留补给道具（经验晶体不算补给）');
     await evalJS(`Starfall.observer.applyPreset('reset'); Starfall.startRun('main','ranger'); Starfall.observer.setAutoPilot(true)`);
     return true;
   });
@@ -440,6 +440,25 @@ try {
     // 关闭协议，恢复正常入口
     await evalJS(`Starfall.observer.disable(); Starfall.go('title')`);
     assert.equal(await evalJS(`Starfall.observer.unlocked`), false);
+    return true;
+  });
+
+  await check('正常游玩不继承上次极限掉率：经验晶体 100% 产出', async () => {
+    await evalJS(`localStorage.setItem('starfall_custom_mode_v1', JSON.stringify({ name:'limit', cfg:{ dropRate:0, choke:true, chokeGap:36 } }))`);
+    await evalJS(`Starfall.observer.applyPreset('reset'); Starfall.observer.loadCustom(); Starfall.startRun('main','ranger')`);
+    const r = await evalJS(`(() => {
+      const e = Starfall.engine;
+      const fake = { x: e.player.x, y: e.player.y, xp: 12, isBoss:false, elite:false, score:10, radius:12, color:'#fff', type:'skitter', dead:false };
+      for (let i = 0; i < 10; i++) { fake.dead = false; e._killEnemy(fake, 'test'); }
+      return { dropRate: e.challenge.dropRate, choke: e.challenge.choke,
+        xpDrops: e.drops.filter(d => d.kind === 'xp').length,
+        otherDrops: e.drops.filter(d => d.kind !== 'xp').length };
+    })()`);
+    assert.equal(r.dropRate, 1, '正常局掉率必须为 100%');
+    assert.equal(r.choke, false, '正常局不得继承唯一突破点');
+    assert.equal(r.xpDrops, 10, '10 次击杀必须产出 10 颗经验晶体');
+    assert.equal(r.otherDrops, 0);
+    await evalJS(`localStorage.removeItem('starfall_custom_mode_v1'); Starfall.observer.applyPreset('reset')`);
     return true;
   });
 

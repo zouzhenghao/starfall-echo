@@ -278,7 +278,16 @@ function onSettingChange(key, value) {
   sound.setSettings(settings);
   renderer.setSettings(settings);
   if (key === 'speed') speed = value;
-  if (key === 'difficulty') currentDifficulty = value;
+  if (key === 'difficulty') {
+    currentDifficulty = value;
+    // 手动切回常规难度时解除极限/自定义规则，避免残留掉率导致正常游玩不爆经验
+    if (value !== 'singularity' && observer._challengeArmed) {
+      observer._challengeArmed = false;
+      observer.flags.dropRate = 1;
+      observer.flags.choke = false;
+      refreshObserverPanel();
+    }
+  }
   ui.renderSettings(store.get(), onSettingChange);
 }
 
@@ -345,7 +354,14 @@ $('#btn-tutorial-ok').addEventListener('click', () => {
 
 function startRun(mode = currentMode, charId = selectedChar) {
   sound.unlock();
-  const challenge = (observer.flags.choke || observer.flags.dropRate < 1) ? {
+  // 只有本会话主动启用过极限/自定义规则才把 challenge 带入引擎；
+  // 刷新后从存档恢复的参数不会让正常游玩吞掉经验或道具
+  const observerLive = observer.unlocked && observer._challengeArmed;
+  if (!observerLive) {
+    observer.flags.dropRate = 1;
+    observer.flags.choke = false;
+  }
+  const challenge = observerLive && (observer.flags.choke || observer.flags.dropRate < 1) ? {
     dropRate: observer.flags.dropRate,
     choke: observer.flags.choke,
     chokeGap: observer.flags.chokeGap,

@@ -688,7 +688,7 @@ test('v1.7：AI 极限演算 · 零补给 / 唯一突破点 / 多轮反复演算
   }
   const b = e.hazards.find(h => h.kind === 'blockade');
   assert.ok(b, '极限模式应生成唯一突破点封锁幕');
-  assert.equal(e.drops.length, 0, '零补给不应生成任何道具');
+  assert.equal(e.drops.filter(d => d.kind !== 'xp').length, 0, '零补给不应生成任何补给道具（经验晶体仍正常产出）');
   for (let i = 0; i < 60 * 2; i++) {
     obs.tickReplay(1 / 60); obs.syncEngine(e, 1 / 60);
     e.step(1 / 60, obs.autoInput(e, 1 / 60));
@@ -755,6 +755,37 @@ test('v1.9：极度困难压力阶与观测者等级同步升级（非必死）'
   }
   assert.ok(obs.compute.passes >= 6, '观测者等级应提高演算轮数');
   assert.ok(sawPause, 'AI 应真实推算驻足/缓行');
+});
+
+test('v1.9.1：经验晶体不受道具掉率门控，零补给下仍 100% 产出', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 801, difficulty: 'normal',
+    challenge: { dropRate: 0, choke: false } });
+  const fake = { x: 100, y: 100, xp: 12, isBoss: false, elite: false, score: 10,
+    radius: 12, color: '#fff', type: 'skitter', dead: false };
+  for (let i = 0; i < 20; i++) { fake.dead = false; e._killEnemy(fake, 'test'); }
+  assert.equal(e.drops.filter(d => d.kind === 'xp').length, 20, '20 次击杀必须产出 20 颗经验晶体');
+  assert.equal(e.drops.filter(d => d.kind !== 'xp').length, 0, '零补给下道具类掉落应为 0');
+  for (const d of e.drops) { d.x = e.player.x; d.y = e.player.y; }
+  e._updateDrops(1 / 60);
+  assert.ok(e.player.xp > 0, '经验晶体必须能被正常拾取');
+});
+
+test('v1.9.1：掉落上限截断优先保留经验晶体，且自定义掉率仅本会话主动启用才生效', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 802 });
+  for (let i = 0; i < 400; i++) {
+    e.drops.push({ x: 900 + i, y: 900, kind: i < 250 ? 'xp' : 'dust', value: 1, radius: 5, phase: 0 });
+  }
+  e._updateDrops(1 / 60);
+  assert.equal(e.drops.filter(d => d.kind === 'xp').length, 250, '上限截断不得丢弃经验晶体');
+  assert.ok(e.drops.length <= 320, '总掉落实体仍受上限约束');
+
+  const obs = new ObserverProtocol();
+  obs.unlocked = true;
+  assert.equal(obs._challengeArmed, false, '刷新恢复参数不得自动激活极限规则');
+  obs.applyCustomMode('limit');
+  assert.equal(obs._challengeArmed, true);
+  obs.applyPreset('reset');
+  assert.equal(obs._challengeArmed, false);
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

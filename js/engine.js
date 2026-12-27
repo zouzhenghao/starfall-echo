@@ -169,8 +169,10 @@ export class GameEngine {
     this.vortexes = [];
   }
 
-  // 道具掉落统一入口：AI 极限挑战下按 dropRate 大幅削减甚至归零
+  // 道具掉落统一入口：AI 极限挑战下按 dropRate 削减补给类道具；
+  // 经验晶体是角色成长核心而非补给道具，任何模式都 100% 生成，绝不因掉率门控而吞经验
   _drop(o) {
+    if (o.kind === 'xp') { this.drops.push(o); return true; }
     const rate = clamp(this.challenge.dropRate ?? 1, 0, 1);
     if (rate <= 0) return false;
     if (rate < 1 && !this.rng.chance(rate)) return false;
@@ -1823,7 +1825,15 @@ export class GameEngine {
       }
       alive.push(d);
     }
-    this.drops = alive.length > 320 ? alive.slice(-320) : alive;
+    // 掉落实体上限：优先保留经验晶体，避免高强度刷怪时把未拾取的经验直接截断丢弃
+    if (alive.length > 320) {
+      const xp = alive.filter(d => d.kind === 'xp');
+      const other = alive.filter(d => d.kind !== 'xp');
+      const keepOther = other.slice(-Math.max(0, 320 - xp.length));
+      this.drops = xp.length > 320 ? xp.slice(-320) : [...keepOther, ...xp];
+    } else {
+      this.drops = alive;
+    }
   }
 
   _gainXp(amount) {
