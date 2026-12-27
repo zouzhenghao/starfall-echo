@@ -138,7 +138,7 @@ function refreshObserverPanel() {
   $$('.obs-pills').forEach(g => {
     const key = g.dataset.obsGroup;
     g.querySelectorAll('button').forEach(b => {
-      const v = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
+      const v = key === 'choke' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
       b.classList.toggle('active', v === observer.flags[key]);
     });
   });
@@ -402,7 +402,7 @@ $$('.obs-custom').forEach(b => b.addEventListener('click', () => {
 $$('.obs-pills').forEach(g => g.querySelectorAll('button').forEach(b => {
   b.addEventListener('click', () => {
     const key = g.dataset.obsGroup;
-    const val = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
+    const val = key === 'choke' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
     observer.setFlag(key, val);
     if (['replayScale', 'replayDur', 'computePasses', 'dropRate', 'chokeGap', 'choke'].includes(key)) observer.setCustomFlag(key, val);
     refreshObserverPanel();

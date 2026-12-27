@@ -3,7 +3,7 @@
 import { RNG } from '../js/rng.js';
 import { ARENA, SOUL_BASE, DIFFICULTY_MAP, SKILLS, PICKUPS, CHALLENGE_MODES } from './data.js';
 import { ATTACKS, ATTACK_MAP, PRIMITIVES, spawnBall, spawnHazard, spawnPickup,
-  hazardHit, composeAttack, makeAttackState, runAttackState } from './patterns.js';
+  hazardHit, blockadeStateAt, composeAttack, makeAttackState, runAttackState } from './patterns.js';
 
 const W = ARENA.w, H = ARENA.h;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -334,6 +334,7 @@ export class DodgeEngine {
         }
       }
       if (res === true) { this.bullets.splice(i, 1); continue; }
+      if (b.spawnGrace > 0) { b.spawnGrace -= dt; continue; }
       if (b.hitCooldown > 0) b.hitCooldown -= dt;
       if (b.hitCooldown > 0) continue;
       if (bulletHits(b, p.x, p.y, hitR, p)) {
@@ -396,6 +397,7 @@ export class DodgeEngine {
       h.gap = clamp(h.gap + h.gapDir * h.gapSpeed * (active ? 1 : 0.35) * dt,
         h.gapW * 0.5 + 8, span - h.gapW * 0.5 - 8);
       if (active) h.pos += h.dir * h.speed * dt;
+      h.t += dt; // 统一在此计时，_updateHazards 不再重复递增
       const perp = h.axis === 'v' ? p.x : p.y;
       if (active && !h.passed && (h.dir > 0 ? perp >= h.pos + 10 + p.hitRadius : perp <= h.pos - 10 - p.hitRadius)) {
         h.passed = true;
@@ -410,7 +412,8 @@ export class DodgeEngine {
     const hitR = this.hitRadius;
     for (let i = this.hazards.length - 1; i >= 0; i--) {
       const h = this.hazards[i];
-      h.t += dt;
+      if (h.hitCd > 0) h.hitCd -= dt;
+      if (h.kind !== 'blockade') h.t += dt;
       if (h.t >= h.warn + h.active) { this.hazards.splice(i, 1); continue; }
       if (h.kind === 'portal' && h.t >= h.warn && !h.used) {
         if (Math.hypot(p.x - h.x, p.y - h.y) < h.r + p.radius) {
@@ -438,8 +441,11 @@ export class DodgeEngine {
           this.emit('guard', {});
           continue;
         }
-        this.stats.exposures++;
-        if (h.kind === 'blockade' && this._hit(1)) this.stats.blockadeHits++;
+        if ((h.hitCd || 0) <= 0) {
+          h.hitCd = 0.6;
+          this.stats.exposures++;
+          if (h.kind === 'blockade' && this._hit(1)) this.stats.blockadeHits++;
+        }
       }
     }
   }
@@ -489,11 +495,11 @@ export class DodgeEngine {
     const newPhase = 1 + Math.floor(this.time / 45);
     if (newPhase !== this.phase) { this.phase = newPhase; this.emit('phase', { phase: newPhase }); }
 
-    if (p.invuln > 0) p.invuln -= simDt;
-    if (p.guardWindow > 0) p.guardWindow -= simDt;
-    if (p.dashCd > 0) p.dashCd -= simDt;
-    if (p.burstCd > 0) p.burstCd -= simDt;
-    if (p.dashTime > 0) p.dashTime -= simDt;
+    if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - simDt);
+    if (p.guardWindow > 0) p.guardWindow = Math.max(0, p.guardWindow - simDt);
+    if (p.dashCd > 0) p.dashCd = Math.max(0, p.dashCd - simDt);
+    if (p.burstCd > 0) p.burstCd = Math.max(0, p.burstCd - simDt);
+    if (p.dashTime > 0) p.dashTime = Math.max(0, p.dashTime - simDt);
     if (p.kr > 0) {
       p.krTick += simDt;
       if (p.krTick >= 0.75) {

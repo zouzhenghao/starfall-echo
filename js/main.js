@@ -141,7 +141,7 @@ function refreshObserverPanel() {
   document.querySelectorAll('.obs-pills').forEach(g => {
     const key = g.dataset.obsGroup;
     g.querySelectorAll('button').forEach(b => {
-      const val = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
+      const val = key === 'choke' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
       b.classList.toggle('active', val === observer.flags[key]);
     });
   });
@@ -173,7 +173,7 @@ document.querySelectorAll('.obs-toggle').forEach(b => b.addEventListener('click'
 document.querySelectorAll('.obs-pills').forEach(g => g.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const key = g.dataset.obsGroup;
-  const val = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
+  const val = key === 'choke' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
   observer.setFlag(key, val);
   if (['replayScale', 'replayDur', 'computePasses', 'dropRate', 'chokeGap', 'choke'].includes(key)) observer.setCustomFlag(key, val);
   if (key === 'speed') speed = observer.flags.speed;

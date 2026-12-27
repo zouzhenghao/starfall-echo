@@ -17,6 +17,7 @@ export function spawnBall(e, o) {
     r: o.r || 4.2, color: o.color || C.white,
     kind: o.kind || 'normal', life: o.life || 8, age: 0, bounces: 0,
     data: o.data ? { ...o.data } : {}, counted: false, hitCooldown: 0,
+    spawnGrace: 0.05, // 边缘贴脸生成宽限，杜绝「同帧生成即命中」的不可躲避伤害
   };
   e.bullets.push(b);
   return b;
@@ -39,6 +40,17 @@ export function spawnPickup(e, o) {
   const rate = Math.max(0, Math.min(1, e.challenge?.dropRate ?? 1));
   if (rate <= 0 || (rate < 1 && !e.rng.chance(rate))) return;
   e.pickups.push({ kind: o.kind || 'star', x: o.x, y: o.y, r: 5.2, age: 0, life: o.life || 7 });
+}
+
+// 预测封锁幕 tt 秒后的幕线与唯一缺口中心（与引擎推进规则严格同构，供 AI 仿真与渲染共用）
+export function blockadeStateAt(h, tt) {
+  const activeNow = h.t >= h.warn;
+  const remWarn = activeNow ? 0 : Math.max(0, h.warn - h.t);
+  const span = h.axis === 'v' ? H : W;
+  const lo = h.gapW * 0.5 + 8, hi = span - h.gapW * 0.5 - 8;
+  const gap = clamp(h.gap + h.gapDir * h.gapSpeed * (remWarn * 0.35 + Math.max(0, tt - remWarn)), lo, hi);
+  const pos = h.pos + h.dir * h.speed * Math.max(0, tt - remWarn);
+  return { pos, gap, active: activeNow || tt >= remWarn, half: h.gapW * 0.5, thickness: h.thickness || 10 };
 }
 
 export function hazardHit(h, x, y, rad) {

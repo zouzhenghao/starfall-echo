@@ -387,12 +387,12 @@ export class GameEngine {
 
   _updateTimers(dt) {
     const p = this.player;
-    if (p.invuln > 0) p.invuln -= dt;
+    if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt);
     if (p.guardCd > 0) p.guardCd -= dt;
     if (p.contactGrace > 0) p.contactGrace -= dt;
     if (p.escapeBoost > 0) p.escapeBoost -= dt;
     if (p.critBonus > 0) p.critBonus -= dt;
-    if (p.dodgeCd > 0) p.dodgeCd -= dt;
+    if (p.dodgeCd > 0) p.dodgeCd = Math.max(0, p.dodgeCd - dt);
     if (p.dodgeTime > 0) p.dodgeTime -= dt;
     if (this.eventBannerTimer > 0) this.eventBannerTimer -= dt;
     if (this.ultCd > 0) this.ultCd -= dt;

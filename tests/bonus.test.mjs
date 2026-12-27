@@ -15,7 +15,7 @@ const advance = (e, sec, input = {}) => { for (let i = 0; i < sec * 60; i++) e.s
 console.log('=== 回响审判 · 躲避球 2.0 逻辑单测 ===');
 
 test('数据表与招式库规模', () => {
-  assert.equal(VERSION, '2.2.0');
+  assert.match(VERSION, /^\d+\.\d+\.\d+$/);
   assert.equal(DIFFICULTIES.length, 5);
   assert.equal(DIFFICULTY_MAP.singularity.aiOnly, true);
   assert.equal(Object.keys(HEART_MODES).length, 3);
@@ -232,7 +232,8 @@ test('相位复活在弹幕遍历中途触发不应崩溃', () => {
   const e = new DodgeEngine({ difficulty: 'singularity', seed: 11, observer: obs });
   obs.syncEngine(e, 0);
   e.player.hp = 1; e.player.invuln = 0;
-  for (let i = 0; i < 60; i++) spawnBall(e, { x: e.player.x - 40 + i * 0.5, y: e.player.y, vx: 90, vy: 0, r: 4 });
+  for (let i = 0; i < 60; i++) spawnBall(e, { x: e.player.x - 12 + i * 0.3, y: e.player.y, vx: 90, vy: 0, r: 4 });
+  for (const b of e.bullets) b.spawnGrace = 0; // 跳过生成宽限，专测遍历中途复活
   e.step(1 / 60, {});
   assert.ok(e.player.hp > 0, '复活后应继续存活');
   assert.equal(obs.revivesLeft, 2);

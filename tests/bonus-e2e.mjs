@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { VERSION } from '../bonus/data.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe']
@@ -109,7 +110,7 @@ try {
     assert.equal(r.hasJudge, true);
     assert.equal(r.hasSingularity, true);
     assert.equal(r.back, '../index.html');
-    assert.equal(r.version, '2.2.0');
+    assert.equal(r.version, VERSION);
     assert.equal(r.noDialogue, true);
     assert.equal(r.noCommand, true);
     assert.equal(r.overflow, false);

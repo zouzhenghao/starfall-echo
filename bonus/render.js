@@ -60,6 +60,7 @@ export class Renderer {
     }
     else if (engine.diff.hint && observer.lastPlan) this._easyHint(ctx, engine, observer);
     this._banner(ctx, engine.attackBanner);
+    if (flags.showDecision || flags.telemetry || replay) this._tacticBadge(ctx, observer);
     ctx.restore();
     ctx.strokeStyle = 'rgba(230,240,255,.9)';
     ctx.lineWidth = 2;
@@ -286,6 +287,28 @@ export class Renderer {
     ctx.save(); ctx.strokeStyle = 'rgba(126,231,255,.45)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(p.x + Math.cos(a) * 14, p.y + Math.sin(a) * 14);
     ctx.lineTo(p.x + Math.cos(a) * 28, p.y + Math.sin(a) * 28); ctx.stroke(); ctx.restore();
+  }
+
+  _tacticBadge(ctx, observer) {
+    const c = observer.compute || {};
+    if (!c.passes) return;
+    const lines = [
+      `◉ ${c.strategy || '演算中'} · 零伤路径 ${c.survivalPaths ?? 0}`,
+      `第 ${c.passes} 轮 / ${c.candidates} 轨迹 · 累计 ${c.iterations}`,
+    ];
+    ctx.save();
+    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const w = Math.max(...lines.map(s => ctx.measureText(s).width)) + 14;
+    ctx.fillStyle = 'rgba(5,10,20,.72)';
+    ctx.fillRect(W - w - 8, 8, w, 32);
+    ctx.strokeStyle = observer.replay?.active ? 'rgba(255,209,102,.85)' : 'rgba(126,231,255,.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(W - w - 8, 8, w, 32);
+    ctx.fillStyle = c.survivalPaths > 0 ? '#8ef5c2' : '#ffd166';
+    ctx.fillText(lines[0], W - w - 1, 21);
+    ctx.fillStyle = 'rgba(214,232,255,.82)';
+    ctx.fillText(lines[1], W - w - 1, 34);
+    ctx.restore();
   }
 
   _dangerHeat(ctx, engine) {

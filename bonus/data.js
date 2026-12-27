@@ -1,5 +1,5 @@
 // 回响审判 · 躲避球 2.0 —— 无剧情连续弹幕躲避数据表
-export const VERSION = '2.2.0';
+export const VERSION = '2.3.0';
 export const ARENA = { w: 360, h: 216 };
 export const SOUL_BASE = { speed: 132, radius: 5.2, hitRadius: 2.9, gravity: 560, jump: 255 };
 

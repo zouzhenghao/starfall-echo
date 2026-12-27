@@ -150,6 +150,8 @@ export class ObserverProtocol {
     this._lastBlockadePassed = 0;
     this.lastDecision = '待命';
     this._perfectGuardCd = 0;
+    this._baseEngine = null;
+    this._baseChallenge = null;
   }
 
   unlock() {
@@ -214,6 +216,8 @@ export class ObserverProtocol {
     this._lastBlockadePassed = 0;
     this.lastDecision = '待命';
     this._perfectGuardCd = 0;
+    this._baseEngine = null;
+    this._baseChallenge = null;
   }
 
   // 一键预设
@@ -314,12 +318,18 @@ export class ObserverProtocol {
     engine.observer = this;
     // 自定义/极限模式下把道具掉率与唯一突破点规则实时同步给引擎
     if (engine.challenge) {
-      const dr = clamp(Number(this.flags.dropRate ?? 1), 0, 1);
-      engine.challenge.dropRate = Math.min(engine.challenge.dropRate ?? 1, dr);
-      if (this.flags.choke) {
-        engine.challenge.choke = true;
-        if (this.flags.chokeGap) engine.challenge.chokeGap = clamp(Number(this.flags.chokeGap), 28, 140);
+      // 快照本局引擎基线，保证退出极限模式后掉率与封锁可逆（此前 Math.min 单向锁死）
+      if (this._baseEngine !== engine || !this._baseChallenge) {
+        this._baseEngine = engine;
+        this._baseChallenge = { ...engine.challenge };
       }
+      const base = this._baseChallenge;
+      const dr = clamp(Number(this.flags.dropRate ?? 1), 0, 1);
+      engine.challenge.dropRate = Math.min(base.dropRate ?? 1, dr);
+      engine.challenge.choke = !!(base.choke || this.flags.choke);
+      engine.challenge.chokeGap = this.flags.choke
+        ? clamp(Number(this.flags.chokeGap ?? base.chokeGap ?? 44), 28, 140)
+        : (base.chokeGap ?? 44);
     }
     const used = [];
     const p = engine.player;
@@ -349,7 +359,7 @@ export class ObserverProtocol {
     engine.enemyTimeScale = this.flags.timeFreeze ? 0.12 : 1;
     // 完美闪避反击是手动操作的奖励，自动游玩 AI 不额外清屏，保持原有躲避手感与观赏性
     engine.allowPerfectDodge = !this.flags.autoPilot;
-    if (this._perfectGuardCd > 0) this._perfectGuardCd -= dt;
+    if (this._perfectGuardCd > 0) this._perfectGuardCd = Math.max(0, this._perfectGuardCd - dt);
     // 相位复活：致命瞬间回血、短无敌并清退近身弹幕（每局 3 次）
     if (this.flags.autoRevive && p.hp <= 0 && this.revivesLeft > 0) {
       this.revivesLeft--;

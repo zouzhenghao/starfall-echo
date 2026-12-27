@@ -1,8 +1,9 @@
-// 回响审判 · 躲避球 2.0 —— 隐藏外挂「观测者协议 · 审判篇」
-// 核心：与引擎共用 stepSoulMotion / stepBullet / bulletHits 的可执行轨迹滚动仿真 AI。
+// 回响审判 · 躲避球 2.3 —— 隐藏外挂「观测者协议 · 审判篇」
+// 最强 AI：与引擎共用 stepSoulMotion / stepBullet / bulletHits / blockadeStateAt 的
+// 物理同构滚动仿真，按弹种与机关类型切换策略，多轮收敛出唯一零伤生存路径。
 import { ARENA, OBSERVER_PRESETS, CUSTOM_MODES, SKILLS } from './data.js';
 import { stepSoulMotion, stepBullet, bulletHits } from './engine.js';
-import { hazardHit, makeAttackState, ATTACK_MAP } from './patterns.js';
+import { hazardHit, blockadeStateAt, makeAttackState, ATTACK_MAP } from './patterns.js';
 
 const W = ARENA.w, H = ARENA.h;
 const TAU = Math.PI * 2;
@@ -20,6 +21,23 @@ const PROFILES = {
   balanced:  { name: '均衡', risk: 1.0, margin: 7, horizon: 0.40 },
   aggressive:{ name: '激进', risk: 0.75, margin: 4, horizon: 0.34 },
   harvest:   { name: '拾取', risk: 1.0, margin: 7, horizon: 0.40, pickup: true },
+};
+
+// 按弹种 / 心形 / 机关切换的战术标签（决策解说与慢放讲解中可见）
+const TACTICS = {
+  homing: '追踪甩脱', well: '引力井切线脱离', phase: '折跃落点反制',
+  split: '裂变扇形绕行', mine: '雷区提前避爆', fake: '假动作识破',
+  orange: '橙心维持速度', normal: '弹隙穿行', wall: '反弹轨迹预判',
+  bounce: '抛物线落点预判', blue: '蓝心重力跃迁', red: '红心自由穿梭',
+  blockade: '唯一突破点穿点', laser: '激光预警占位', spike: '地刺缺口对位',
+  portal: '折跃门规避', gravity: '引力场借力',
+};
+const ACTION_LABEL = { dash: '相位冲刺', guard: '应急格挡', micro: '极限微相位', burst: '回响爆发' };
+const ACTION_COST = { dash: 26, guard: 52, micro: 74, burst: 38 };
+// 弹种威胁系数：追踪/折跃/地雷/裂变优先进入仿真
+const KIND_WEIGHT = {
+  homing: 1.55, well: 1.45, phase: 1.4, mine: 1.6, split: 1.35,
+  fake: 1.2, orange: 1.0, bounce: 1.1, wall: 1.0, normal: 1.0,
 };
 
 export class ObserverProtocol {
@@ -45,8 +63,11 @@ export class ObserverProtocol {
     this._shieldCd = 0;
     this._decisionLock = 0;
     this.replay = { active: false, t: 0, dur: 3.2, cd: 0, title: '', why: '', how: '', count: 0 };
-    this.compute = { iterations: 0, passes: 0, candidates: 0, lastPasses: [], bestRisk: 0, margin: 0, target: null };
+    this.compute = { iterations: 0, passes: 0, candidates: 0, lastPasses: [], bestRisk: 0,
+      margin: 0, target: null, survivalPaths: 0, strategy: '待命', action: null, dominant: '' };
     this._lastBlockadePassed = 0;
+    this._baseEngine = null;
+    this._baseChallenge = null;
   }
 
   unlock() { this.unlocked = true; return '观测者协议 · 审判篇已解锁'; }
@@ -59,7 +80,11 @@ export class ObserverProtocol {
     this.flags.dropRate = 1; this.flags.choke = false; this.flags.chokeGap = 28;
     return '协议已关闭';
   }
-  setFlag(k, v) { if (!(k in this.flags)) return false; this.flags[k] = v; return true; }
+  setFlag(k, v) {
+    if (!(k in this.flags)) return false;
+    this.flags[k] = typeof this.flags[k] === 'boolean' ? !!v : v;
+    return true;
+  }
   setAutoPilot(on) {
     this.flags.autoPilot = !!on;
     if (on) this.flags.autoSkill = true;
@@ -88,6 +113,7 @@ export class ObserverProtocol {
     let s = `✦ ${this.lastDecision || '待命'}`;
     if (this.compute.passes > 1) {
       s += `\n◉ 反复演算 ${this.compute.passes} 轮 / 本帧 ${this.compute.candidates} 条轨迹 · 累计 ${this.compute.iterations} 次`;
+      s += `\n✧ 零伤路径 ${this.compute.survivalPaths} 条 · 策略「${this.compute.strategy}」`;
       if (this.compute.target) s += `\n✧ 唯一突破点 (${Math.round(this.compute.target.x)}, ${Math.round(this.compute.target.y)}) · 余量 ${Math.max(0, this.compute.margin).toFixed(1)}px`;
     }
     return s;
@@ -126,12 +152,19 @@ export class ObserverProtocol {
   }
   syncEngine(engine, dt = 0) {
     if (!engine) return;
+    this.flags.choke = !!this.flags.choke;
     if (engine.challenge) {
-      engine.challenge.dropRate = Math.min(engine.challenge.dropRate ?? 1, clamp(Number(this.flags.dropRate ?? 1), 0, 1));
-      if (this.flags.choke) {
-        engine.challenge.choke = true;
-        if (this.flags.chokeGap) engine.challenge.chokeGap = clamp(Number(this.flags.chokeGap), 18, 90);
+      // 快照本局基线，保证退出极限模式后掉率与唯一突破点可完全恢复
+      if (this._baseEngine !== engine || !this._baseChallenge) {
+        this._baseEngine = engine;
+        this._baseChallenge = { ...engine.challenge };
       }
+      const base = this._baseChallenge;
+      engine.challenge.dropRate = Math.min(base.dropRate ?? 1, clamp(Number(this.flags.dropRate ?? 1), 0, 1));
+      engine.challenge.choke = !!(base.choke || this.flags.choke);
+      engine.challenge.chokeGap = this.flags.choke
+        ? clamp(Number(this.flags.chokeGap ?? base.chokeGap ?? 28), 18, 90)
+        : (base.chokeGap ?? 28);
     }
     const active = Object.entries(this.flags).filter(([k, v]) =>
       (typeof v === 'boolean' && v && !['pathViz', 'safeViz', 'telemetry', 'magnet', 'showDecision', 'autoReplay'].includes(k)) ||
@@ -140,9 +173,13 @@ export class ObserverProtocol {
       engine.assisted = true;
       engine.assistFlags = active.map(([k]) => k);
     }
-    if (this._microCd > 0) this._microCd -= dt;
-    if (this._shieldCd > 0) this._shieldCd -= dt;
-    if (this._decisionLock > 0) this._decisionLock -= dt;
+    // 冷却必须与引擎无敌时间轴同步（倍速下引擎每帧消耗 2× 游戏时间）
+    const f = engine.ob?.flags || {};
+    const scale = f.freezeBullets ? 1 : ((f.timeScale || 1) * (1 - (f.slowTime || 0)));
+    const simDt = Math.min(0.05, dt) * scale;
+    if (this._microCd > 0) this._microCd = Math.max(0, this._microCd - simDt);
+    if (this._shieldCd > 0) this._shieldCd = Math.max(0, this._shieldCd - simDt);
+    if (this._decisionLock > 0) this._decisionLock = Math.max(0, this._decisionLock - dt);
     if (this.flags.autoRevive && engine.player.hp <= 0 && this.revivesLeft > 0) this.useRevive(engine);
   }
 
@@ -165,7 +202,7 @@ export class ObserverProtocol {
   // 自动躲避 AI 自带的低频应急格挡
   autoShield(engine) {
     const p = engine.player;
-    if (this._shieldCd > 0 || p.invuln > 0 || this.flags.god) return false;
+    if (this._shieldCd > 1e-9 || p.invuln > 0.02 || this.flags.god) return false;
     const sing = engine.diff.id === 'singularity';
     this._shieldCd = sing ? 1.0 : 1.4;
     p.invuln = Math.max(p.invuln, sing ? 0.55 : 0.5);
@@ -182,45 +219,108 @@ export class ObserverProtocol {
     return true;
   }
 
+  // ---- 最强 AI：唯一零伤生存路径演算 ----
   autoInput(engine, dt) {
     if (!engine || engine.state !== 'playing') return { x: 0, y: 0 };
     const p = engine.player;
     const prof = PROFILES[this.flags.aiProfile] || PROFILES.balanced;
     const sm = SMOOTH[this.flags.smoothness] || SMOOTH[2];
-    // 全步长与引擎固定步长一致，逐帧推演真实积分轨迹
-    const frameDt = Math.min(Math.max(dt || 1 / 60, 1 / 120), 0.05);
-    const simN = Math.max(10, Math.round(prof.horizon / frameDt));
-    const hitR = engine.hitRadius; // 与引擎判定完全一致（autoPilot 为 0.78×）
+    // 与引擎 step 的 simDt 严格同构（含 2× 弹速 / 慢放 / 子弹冻结），避免倍速下预测失真
+    const eFlags = engine.ob?.flags || {};
+    const simScale = eFlags.freezeBullets ? 1 : ((eFlags.timeScale || 1) * (1 - (eFlags.slowTime || 0)));
+    const frameDt = Math.min(0.05, dt || 1 / 60) * simScale;
+    const hitR = engine.hitRadius;
+    // 引擎每帧先扣无敌再判定碰撞，故以扣减后的剩余无敌为准
+    const invulnLeft = Math.max(0, p.invuln - frameDt);
     const curAng = Math.atan2(this.steer.y, this.steer.x);
     const maxStep = sm.maxTurn * frameDt * 1.25;
-
-    // 按距离筛选最近的高相关弹幕
-    const src = engine.bullets.map(b => ({ b, d: (b.x - p.x) ** 2 + (b.y - p.y) ** 2 }))
-      .filter(o => o.d < 210 * 210).sort((a, b) => a.d - b.d).slice(0, 48).map(o => o.b);
-    const baseBullets = src.map(b => ({ ...b, data: { ...b.data } }));
-    const baseHazards = engine.hazards.map(h => ({ ...h }));
-    const basePickups = prof.pickup ? engine.pickups.slice(0, 12).map(q => ({ ...q })) : [];
+    const sing = engine.diff.id === 'singularity';
+    const freeze = !!this.flags.freezeBullets;
     const opts = {
       speedMult: p.speedMult,
       doubleJump: engine.diff.id !== 'judgement' && engine.diff.id !== 'singularity',
       noClip: !!this.flags.noClip,
     };
+    const maxPasses = clamp(Math.round(this.flags.computePasses || 4), 2, 8);
+    const blockades = engine.hazards.filter(h => h.kind === 'blockade');
+    const extremeMode = blockades.length > 0 || !!engine.challenge?.choke || !!this.flags.choke;
 
-    const evalCand = (ang, jump) => {
-      let risk = 0, fatal = 0, urgent = 0;
-      const firstAng = curAng + clamp(wrap(ang - curAng), -maxStep, maxStep);
+    // 威胁优先筛选：距离 / 逼近速度 × 弹种危险权重，避免漏掉远处高速逼近的追踪/折跃/裂变球
+    const scored = [];
+    for (const b of engine.bullets) {
+      const dx = b.x - p.x, dy = b.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 260) continue;
+      const spd = Math.hypot(b.vx, b.vy) || 40;
+      const closing = Math.max(14, -(dx * b.vx + dy * b.vy) / (d || 1) + spd * 0.45);
+      const kw = p.mode === 'orange' && b.kind === 'orange' ? 0.15 : (KIND_WEIGHT[b.kind] || 1);
+      // 42px 内近身球绝对优先进入仿真，绝不被威胁分截断漏掉
+      scored.push({ b, s: d / closing * kw - (d < 42 ? 1000 : 0) });
+    }
+    scored.sort((a, b) => a.s - b.s);
+    const cap = extremeMode ? 44 : 32;
+    const baseBullets = scored.slice(0, cap).map(o => ({ ...o.b, data: { ...o.b.data } }));
+    const baseHazards = engine.hazards.map(h => ({ ...h }));
+    const basePickups = prof.pickup ? engine.pickups.slice(0, 12).map(q => ({ ...q })) : [];
+
+    // 主导弹种/机关决定本帧战术标签
+    let domKind = '';
+    for (const o of scored.slice(0, 8)) {
+      if (o.b.kind !== 'normal' && o.b.kind !== 'wall') { domKind = o.b.kind; break; }
+    }
+    if (blockades.some(h => h.t > h.warn * 0.25)) domKind = 'blockade';
+    else if (!domKind) {
+      const warnH = baseHazards.find(h => h.t > h.warn * 0.2 && ['laser', 'spike', 'portal', 'gravity'].includes(h.kind));
+      if (warnH) domKind = warnH.kind;
+    }
+    const tactic = TACTICS[domKind] || TACTICS[p.mode] || '弹隙穿行';
+
+    // 物理同构仿真：一条候选动作在整个时间窗内的真实轨迹与碰撞结果
+    const simulate = (cand, horizon) => {
+      // 第 0 步严格等于真实输出方向，后续按可达角度上限趋近，避免「瞬间转到」高估机动
+      const maxReach = maxStep * Math.min(8, Math.max(8, Math.round(horizon / frameDt)));
+      const reachableAng = curAng + clamp(wrap(cand.ang - curAng), -maxReach, maxReach);
+      const firstAng = curAng + clamp(wrap(reachableAng - curAng), -maxStep, maxStep);
       const soul = {
         x: p.x, y: p.y, vx: p.vx, vy: p.vy, radius: p.radius,
         mode: p.mode, onGround: p.onGround, jumps: p.mode === 'blue' ? p.jumps : 0,
       };
       const bullets = baseBullets.map(b => ({ ...b, data: { ...b.data } }));
       const hazards = baseHazards.map(h => ({ ...h }));
-
-      for (let step = 0; step < simN; step++) {
-        const stepW = 1 / (1 + step * 0.12);
-        const useAng = step === 0 ? firstAng : ang;
+      const action = cand.action || null;
+      // 引擎在 step 开头统一扣一次无敌，故此处按 step 前状态初始化，动作取最大值
+      let invuln = Math.max(0, p.invuln);
+      if (action === 'guard') invuln = Math.max(invuln, sing ? 0.55 : 0.5);
+      else if (action === 'micro') invuln = Math.max(invuln, 0.55);
+      else if (action === 'dash') invuln = Math.max(invuln, SKILLS.dash.invuln);
+      else if (action === 'burst') invuln = Math.max(invuln, SKILLS.burst.invuln);
+      let dashT = action === 'dash' ? SKILLS.dash.dur : 0;
+      if (action === 'guard') {
+        for (const b of bullets) {
+          const dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy) || 1;
+          if (d < 56) { b.vx = dx / d * 150; b.vy = dy / d * 150; b.deflected = true; }
+        }
+      } else if (action === 'burst') {
+        for (let k = bullets.length - 1; k >= 0; k--) {
+          if (Math.hypot(bullets[k].x - p.x, bullets[k].y - p.y) < SKILLS.burst.radius) bullets.splice(k, 1);
+        }
+      }
+      let risk = 0, fatal = 0, fatal0 = 0, invulnCost = 0, localDensity = 0;
+      const steps = cand.exact ? 1 : Math.max(8, Math.round(horizon / frameDt));
+      for (let step = 0; step < steps; step++) {
+        localDensity = 0;
+        // 引擎先推进封锁幕/机关再移动心形与判定碰撞，仿真起点前移 1 帧保持同构
+        const elapsed = (step + 1) * frameDt;
+        const stepW = 1 / (1 + step * 0.1);
+        const useAng = step === 0 ? firstAng : reachableAng;
         for (const h of hazards) {
-          h.t += frameDt;
+          if (h.kind === 'blockade') {
+            const bs = blockadeStateAt(h, elapsed);
+            h.pos = bs.pos; h.gap = bs.gap;
+            h.t = bs.active ? h.warn + 0.01 : Math.max(0, h.t + frameDt);
+          } else {
+            h.t += frameDt;
+          }
           if (h.kind === 'gravity' && h.t >= h.warn) {
             const dx = h.x - soul.x, dy = h.y - soul.y, d = Math.hypot(dx, dy) || 1;
             if (d < h.r) {
@@ -229,29 +329,89 @@ export class ObserverProtocol {
               soul.y = clamp(soul.y + dy / d * f, 6 + soul.radius, H - 6 - soul.radius);
             }
           }
+          // 折跃门会瞬移心形并给 0.25s 无敌，仿真必须与引擎同构，否则漏判传送后落点
+          if (h.kind === 'portal' && h.t >= h.warn && !h.used
+            && Math.hypot(soul.x - h.x, soul.y - h.y) < h.r + soul.radius) {
+            h.used = true;
+            soul.x = h.tx; soul.y = h.ty; soul.vx = 0; soul.vy = 0;
+            invuln = Math.max(invuln, 0.25);
+          }
         }
-        stepSoulMotion(soul, { x: Math.cos(useAng), y: p.mode === 'blue' ? 0 : Math.sin(useAng), jump: jump && step === 0 }, frameDt, opts);
+        stepSoulMotion(soul,
+          { x: Math.cos(useAng), y: p.mode === 'blue' ? 0 : Math.sin(useAng), jump: cand.jumpAt === step },
+          frameDt,
+          { ...opts, dash: dashT > 0, dashX: Math.cos(useAng), dashY: Math.sin(useAng) });
+        if (dashT > 0) dashT = Math.max(0, dashT - frameDt);
+        if (invuln > 0) invuln = Math.max(0, invuln - frameDt);
 
-        for (const b of bullets) {
-          stepBullet(b, frameDt, soul, engine, !!this.flags.freezeBullets);
-          if (b === null || (b.data && b.data.armed)) continue;
+        for (let bi = bullets.length - 1; bi >= 0; bi--) {
+          const b = bullets[bi];
+          const res = stepBullet(b, frameDt, soul, engine, freeze);
+          if (b.kind === 'phase' && !freeze) {
+            if (b.data.wait > 0) b.data.wait -= frameDt;
+            else if (b.data.leaps > 0 && (!b.data.leapCd || (b.data.leapCd -= frameDt) <= 0)) {
+              b.data.leaps--; b.data.leapCd = 0.42;
+              const d0 = Math.hypot(soul.x - b.x, soul.y - b.y) || 1;
+              b.x = soul.x - (soul.x - b.x) / d0 * Math.max(34, d0 - 46);
+              b.y = soul.y - (soul.y - b.y) / d0 * Math.max(34, d0 - 46);
+            }
+          }
+          if (b.kind === 'split' && !b.data.didSplit && b.age >= (b.data.splitAt || 0.8)) {
+            b.data.didSplit = true;
+            const n = b.data.count || 3, chain = b.data.chain || 0;
+            const base = Math.atan2(b.vy, b.vx);
+            for (let k = 0; k < n; k++) {
+              const a = base + (k - (n - 1) / 2) * 0.6;
+              bullets.push({ x: b.x, y: b.y, vx: Math.cos(a) * 122, vy: Math.sin(a) * 122,
+                r: chain > 1 ? 6.2 : 3.6, kind: chain > 1 ? 'split' : 'wall', age: 0, life: chain > 1 ? 3 : 4,
+                data: chain > 1 ? { splitAt: 0.7, count: 3 } : {}, hitCooldown: 0, spawnGrace: 0.05 });
+            }
+            bullets.splice(bi, 1); continue;
+          }
+          if (res === 'explode') {
+            for (let k = 0; k < 8; k++) {
+              const a = k / 8 * TAU;
+              bullets.push({ x: b.x, y: b.y, vx: Math.cos(a) * 118, vy: Math.sin(a) * 118,
+                r: 3.6, kind: 'wall', age: 0, life: 3.5, data: {}, hitCooldown: 0, spawnGrace: 0.05 });
+            }
+            bullets.splice(bi, 1); continue;
+          }
+          if (res === true) { bullets.splice(bi, 1); continue; }
+          if (b.spawnGrace > 0) { b.spawnGrace -= frameDt; continue; }
+
+          // 橙心保持移动即可免疫橙球，仿真按同一规则处理
+          if (p.mode === 'orange' && b.kind === 'orange' && Math.hypot(soul.vx, soul.vy) > 26) continue;
           const rr = b.r * 0.78 + hitR;
           const d = Math.hypot(b.x - soul.x, b.y - soul.y);
+          if (d < 56) localDensity += (1 - d / 56) * (KIND_WEIGHT[b.kind] || 1);
           const clearance = prof.margin + (b.data.heavy ? 5 : 0);
           if (d < rr + clearance) {
             const w = clamp((rr + clearance - d) / (rr + clearance), 0, 1);
-            risk += w * w * 46 * prof.risk * stepW;
-            if (step <= 3 && d < rr + 5) urgent += (rr + 5 - d) / (rr + 5) * 26;
-            if (bulletHits(b, soul.x, soul.y, hitR, soul) && step <= 4) fatal++;
+            risk += w * w * 44 * prof.risk * (KIND_WEIGHT[b.kind] || 1) * stepW;
           }
-          if (step === 0 && d < 90) {
+          if (bulletHits(b, soul.x, soul.y, hitR, soul)) {
+            if (invuln > 0) invulnCost += step <= 8 ? 1.4 : 0.5;
+            else {
+              fatal++;
+              if (step <= 8) fatal0++;
+              risk += 120 * stepW;
+              invuln = 0.62; // 与引擎 _hit 的受伤无敌一致，防止单颗重叠球在仿真中重复计致命
+            }
+          }
+          // 按弹种切换预警性规避
+          if (step === 0 && d < 110) {
             const rvx = b.vx - soul.vx, rvy = b.vy - soul.vy, rv2 = rvx * rvx + rvy * rvy;
             if (rv2 > 1) {
               const tc = clamp(-((b.x - soul.x) * rvx + (b.y - soul.y) * rvy) / rv2, 0, 0.5);
               const cx = b.x + rvx * tc - (soul.x + soul.vx * tc);
               const cy = b.y + rvy * tc - (soul.y + soul.vy * tc);
-              if (Math.hypot(cx, cy) < rr + prof.margin * 0.6) risk += 12 * prof.risk * (1 - tc);
+              if (Math.hypot(cx, cy) < rr + prof.margin * 0.6) risk += 10 * prof.risk * (1 - tc);
             }
+            if (b.kind === 'homing' || b.kind === 'well') {
+              const dot = (soul.vx * b.vx + soul.vy * b.vy) / ((Math.hypot(soul.vx, soul.vy) || 1) * (Math.hypot(b.vx, b.vy) || 1));
+              if (dot < -0.45) risk += 14 * stepW;
+            }
+            if ((b.kind === 'split' && !b.data.didSplit) || b.kind === 'mine') risk += 12 * stepW;
           }
         }
         for (const h of hazards) {
@@ -259,38 +419,54 @@ export class ObserverProtocol {
           const rr = hitR + (p.mode === 'blue' && h.kind === 'spike' ? 4 : 0);
           if (active && hazardHit(h, soul.x, soul.y, rr)) {
             const isBlock = h.kind === 'blockade';
-            risk += (isBlock ? 240 : 55) * prof.risk * stepW;
-            if (step <= 3) urgent += isBlock ? 48 : 24;
-            if (step <= (isBlock ? 4 : 2)) fatal += isBlock ? 3 : 1;
+            if (invuln > 0) invulnCost += isBlock ? 4 : 1;
+            else {
+              risk += (isBlock ? 260 : 60) * prof.risk * stepW;
+              fatal += isBlock ? 3 : 1;
+              if (step <= 8) fatal0 += isBlock ? 3 : 1;
+              invuln = 0.62;
+            }
           } else if (!active) {
             const urgency = 1 - clamp((h.warn - h.t) / Math.max(0.01, h.warn), 0, 1);
             if (h.kind === 'laser') {
               const dd = h.axis === 'h' ? Math.abs(soul.y - h.pos) : Math.abs(soul.x - h.pos);
-              if (dd < h.thickness * 0.5 + rr + 8) risk += (8 + 30 * urgency) * prof.risk * stepW;
+              if (dd < h.thickness * 0.5 + rr + 8) risk += (8 + 32 * urgency) * prof.risk * stepW;
             } else if (h.kind === 'spike' && h.gapX >= 0 && Math.abs(soul.x - h.gapX) > h.gapW * 0.5 - rr - 4) {
-              risk += (5 + 26 * urgency) * prof.risk * stepW;
+              risk += (5 + 28 * urgency) * prof.risk * stepW;
             } else if (h.kind === 'blockade') {
-              // 预警期就反复预测缺口未来位置，提前对准唯一通道
+              // 预警期即沿预测缺口占位（同构 blockadeStateAt，不漏算幕线移动）
               const rem = Math.max(0, h.warn - h.t);
               const perp = h.axis === 'v' ? soul.x : soul.y;
               const along = h.axis === 'v' ? soul.y : soul.x;
-              const tCross = rem + Math.max(0, Math.abs(perp - h.pos) / Math.max(20, h.speed));
-              const span = h.axis === 'v' ? H : W;
-              const predGap = clamp(h.gap + h.gapDir * h.gapSpeed * (rem * 0.35 + Math.max(0, tCross - rem)),
-                h.gapW * 0.5 + 8, span - h.gapW * 0.5 - 8);
-              const off = Math.abs(along - predGap) - h.gapW * 0.5 + hitR;
-              const urgency = 1 - clamp(rem / Math.max(0.01, h.warn), 0, 1);
-              const centerOff = Math.abs(along - predGap);
-              if (off > 0) risk += (45 + 180 * urgency) * Math.min(5, off / Math.max(8, h.gapW * 0.5)) * prof.risk * stepW;
-              else risk -= (Math.min(5, -off * 0.25) + centerOff * 0.28 * (0.4 + urgency)) * stepW;
+              const tCross = frameDt + rem + Math.max(0, Math.abs(perp - h.pos) / Math.max(20, h.speed));
+              const bs = blockadeStateAt(h, tCross);
+              const off = Math.abs(along - bs.gap) - bs.half + hitR;
+              const u = 1 - clamp(rem / Math.max(0.01, h.warn), 0, 1);
+              if (off > 0) risk += (48 + 200 * u) * Math.min(5, off / Math.max(8, bs.half)) * prof.risk * stepW;
+              else risk -= (Math.min(5, -off * 0.25) + Math.abs(along - bs.gap) * 0.28 * (0.4 + u)) * stepW;
             }
           }
         }
+        // 贴墙会失去横向机动空间、被周期弹幕封死：强惩罚近墙与角落（只在 46px 内生效，不向中心吸引）
         const wall = Math.min(soul.x - 6, W - 6 - soul.x, soul.y - 6, H - 6 - soul.y);
-        if (wall < 34) risk += (34 - wall) * 0.38 * stepW;
+        if (wall < 46) risk += (46 - wall) * 2.0 * prof.risk * stepW;
         const corner = Math.min(soul.x - 6, W - 6 - soul.x) + Math.min(soul.y - 6, H - 6 - soul.y);
-        if (corner < 110) risk += (110 - corner) * 0.32 * stepW;
-        risk += Math.hypot(soul.x - W / 2, soul.y - H / 2) * 0.012 * stepW;
+        if (corner < 120) risk += (120 - corner) * 1.2 * prof.risk * stepW;
+        // 远离局部弹幕密集区（弱二次惩罚，不压过致命碰撞），绝不主动往最密集处钻
+        risk += localDensity * localDensity * 0.6 * prof.risk * stepW;
+        if (step === steps - 1) {
+          let open = 0;
+          for (let k = 0; k < 8; k++) {
+            const a = k / 8 * TAU, ex = soul.x + Math.cos(a) * 30, ey = soul.y + Math.sin(a) * 30;
+            let blocked = false;
+            for (const b of bullets) {
+              if (Math.hypot(b.x - ex, b.y - ey) < b.r + hitR + 5) { blocked = true; break; }
+            }
+            if (!blocked && ex > 6 && ex < W - 6 && ey > 6 && ey < H - 6) open++;
+          }
+          risk += (8 - open) * 1.2 * prof.risk;
+        }
+        if ((fatal > 0 && step >= 2) || invulnCost > 3) break;
       }
       let pickupBonus = 0;
       if (prof.pickup) {
@@ -299,137 +475,203 @@ export class ObserverProtocol {
           if (d0 < 150 && d1 < d0 - 6) pickupBonus -= 3.5;
         }
       }
-      const turnCost = Math.abs(wrap(ang - curAng)) * 6;
-      return { ang, jump, risk, fatal, urgent, cost: risk + fatal * 200 + urgent * 2 + turnCost + pickupBonus + 1.5 };
+      const turnCost = Math.abs(wrap(cand.ang - curAng)) * 6 + (cand.jumpAt >= 0 ? 4 : 0);
+      const actionCost = cand.action ? ACTION_COST[cand.action] : 0;
+      const cost = risk + fatal * 220 + fatal0 * 80 + invulnCost * 12 + turnCost + pickupBonus + actionCost + 1.5;
+      return {
+        ...cand, risk, fatal, fatal0, invulnCost,
+        survival: fatal === 0 && fatal0 === 0 && invulnCost < 0.5,
+        cost,
+      };
     };
 
+    // 第 1 轮：均匀方向 + 近身弹幕切向 / 反向 + 蓝心跳跃时机
     const angles = [];
-    const N = 24;
+    const N = 16;
     for (let i = 0; i < N; i++) angles.push(i / N * TAU);
-    const nearest = baseBullets.map(b => ({ b, d: Math.hypot(b.x - p.x, b.y - p.y) }))
-      .filter(o => o.d < 115).sort((a, b) => a.d - b.d).slice(0, 3);
+    const nearest = scored.slice(0, 2).map(o => ({ b: o.b, d: Math.hypot(o.b.x - p.x, o.b.y - p.y) }))
+      .filter(o => o.d < 130).sort((a, b) => a.d - b.d);
     for (const o of nearest) {
       const a = Math.atan2(o.b.y - p.y, o.b.x - p.x);
-      angles.push(a + Math.PI / 2, a - Math.PI / 2);
+      angles.push(a + Math.PI / 2, a - Math.PI / 2, a + Math.PI);
     }
-    let best = null;
-    for (const ang of angles) {
-      const a = evalCand(ang, false);
-      if (!best || a.cost < best.cost) best = a;
-      if (p.mode === 'blue' && p.jumps > 0) {
-        const b = evalCand(ang, true);
-        if (b.cost < best.cost) best = b;
+    if (p.mode === 'orange') angles.push(curAng);
+    const evalSet = [];
+    for (let i = 0; i < angles.length; i++) {
+      const ang = angles[i];
+      evalSet.push(simulate({ ang, jumpAt: -1, action: null }, 0.34));
+      if (p.mode === 'blue' && p.jumps > 0 && i < 6) {
+        evalSet.push(simulate({ ang, jumpAt: 0, action: null }, 0.34));
+        if (extremeMode) evalSet.push(simulate({ ang, jumpAt: 6, action: null }, 0.34));
       }
     }
-    if (!best) return { x: 0, y: 0 };
+    const byCost = (a, b) => (Number(b.survival) - Number(a.survival)) || (a.fatal - b.fatal) || (a.cost - b.cost);
+    evalSet.sort(byCost);
+    let best = evalSet[0];
+    let totalCandidates = evalSet.length;
+    const passLog = [{ pass: 1, candidates: totalCandidates,
+      survival: evalSet.filter(s => s.survival).length, risk: Math.round(best.risk), cost: Math.round(best.cost), fatal: best.fatal }];
 
-    // 极限模式：多轮反复演算，逐轮收窄角度并瞄准预测的唯一突破点
-    const blockades = baseHazards.filter(h => h.kind === 'blockade');
-    const extremeMode = blockades.length > 0 || !!engine.challenge?.choke || !!this.flags.choke;
-    const passLog = [];
-    let totalCandidates = angles.length;
+    // 第 2 轮：围绕最优 5 条方向做角度细化 + 加长视界（剔除短期安全、0.62s 后撞死的路径）
+    const refineHorizon = extremeMode ? 0.58 : 0.48;
+    const top = [];
+    for (const s of evalSet) {
+      if (top.every(t => Math.abs(wrap(t.ang - s.ang)) > 0.14)) top.push(s);
+      if (top.length >= 3) break;
+    }
+    const round2 = [];
+    for (const t of top) {
+      for (let j = -2; j <= 2; j++) {
+        round2.push(simulate({ ang: t.ang + j * 0.075, jumpAt: t.jumpAt, action: null }, refineHorizon));
+      }
+    }
+    totalCandidates += round2.length;
+    evalSet.push(...round2);
+    evalSet.sort(byCost);
+    if (evalSet[0].cost < best.cost || (!best.survival && evalSet[0].survival)) best = evalSet[0];
+    passLog.push({ pass: 2, candidates: round2.length, survival: evalSet.filter(s => s.survival).length,
+      risk: Math.round(best.risk), cost: Math.round(best.cost), fatal: best.fatal });
+
+    // 第 3 轮起：极限模式按封锁未来穿点反复收敛，普通模式按剩余轮数做局部极细搜索
     let predictedTarget = null, margin = 0, crossT = 0;
-    if (extremeMode) {
-      passLog.push({ pass: 1, candidates: angles.length, risk: Math.round(best.risk), cost: Math.round(best.cost), fatal: best.fatal });
+    const P = extremeMode ? clamp(Math.max(maxPasses, 4), 4, 6) : 2;
+    for (let pass = 3; pass <= P; pass++) {
+      const cand = [];
+      const span = 0.24 / (pass - 2);
+      for (let j = -3; j <= 3; j++) cand.push(best.ang + j * span / 3);
       if (blockades.length) {
         const h = blockades[0];
-        const rem = Math.max(0, h.warn - h.t);
         const perp = h.axis === 'v' ? p.x : p.y;
         const along = h.axis === 'v' ? p.y : p.x;
-        crossT = rem + Math.max(0, Math.abs(perp - h.pos) / Math.max(20, h.speed));
-        // predGap / target 在下方统一按 crossT 计算
-        const span = h.axis === 'v' ? H : W;
-        const futureGap = clamp(h.gap + h.gapDir * h.gapSpeed * (rem * 0.35 + crossT - rem),
-          h.gapW * 0.5 + 8, span - h.gapW * 0.5 - 8);
-        predictedTarget = h.axis === 'v' ? { x: h.pos + h.dir * h.speed * crossT, y: futureGap }
-          : { x: futureGap, y: h.pos + h.dir * h.speed * crossT };
-        margin = h.gapW * 0.5 - Math.abs(along - futureGap);
+        crossT = Math.max(frameDt, Math.abs(perp - h.pos) / Math.max(20, h.speed));
+        const bs = blockadeStateAt(h, crossT);
+        const futureGap = bs.gap;
+        predictedTarget = h.axis === 'v' ? { x: bs.pos, y: futureGap } : { x: futureGap, y: bs.pos };
+        margin = bs.half - Math.abs(along - futureGap);
+        const ta = Math.atan2(predictedTarget.y - p.y, predictedTarget.x - p.x);
+        for (let j = -3; j <= 3; j++) cand.push(ta + j * 0.05);
       }
-      const P = clamp(Math.round(this.flags.computePasses || 4), 2, 8);
-      for (let pass = 2; pass <= P; pass++) {
-        const span = 0.65 / (pass - 1);
-        const cand = [];
-        for (let j = 0; j < 7; j++) cand.push(best.ang + (j / 6 - 0.5) * 2 * span);
-        if (predictedTarget) {
-          const ta = Math.atan2(predictedTarget.y - p.y, predictedTarget.x - p.x);
-          cand.push(ta, ta + 0.16, ta - 0.16);
-        }
-        for (const ang of cand) {
-          const r = evalCand(ang, best.jump);
-          totalCandidates++;
-          if (r.cost < best.cost) best = r;
-        }
-        passLog.push({ pass, candidates: cand.length, risk: Math.round(best.risk), cost: Math.round(best.cost), fatal: best.fatal });
+      const r = [];
+      for (const ang of cand) {
+        const res = simulate({ ang, jumpAt: best.jumpAt, action: null }, extremeMode ? 0.64 : 0.48);
+        r.push(res); evalSet.push(res);
       }
-      this.compute.iterations += totalCandidates;
-      this.compute.passes = P;
-      this.compute.candidates = totalCandidates;
-      this.compute.lastPasses = passLog;
-      this.compute.bestRisk = best.risk;
-      this.compute.margin = margin;
-      this.compute.target = predictedTarget;
-      if (blockades.length && engine.stats.blockadePassed > (this._lastBlockadePassed || 0)) {
-        this._lastBlockadePassed = engine.stats.blockadePassed;
-        const h = blockades[0];
-        const steps = passLog.map(l => `第${l.pass}轮 ${l.candidates}条→风险${l.risk}`).join(' → ');
-        const rateTxt = Math.round((engine.challenge?.dropRate ?? 1) * 100);
-        this.triggerReplay(
-          '唯一突破点 · 多轮反复演算穿过',
-          `补给掉率仅 ${rateTxt}%，全场只有 1 个 ${Math.round(h.gapW)}px 移动缺口，封锁幕以 ${Math.round(h.speed)}px/s 扫过；24 个粗筛方向仅 1 条通道，人类 0.25s 反应无法对准`,
-          `AI 执行 ${P} 轮 / ${totalCandidates} 条轨迹演算：${steps}；预测 ${crossT.toFixed(2)}s 后缺口坐标并沿角速度限幅方向穿点，安全余量 ${Math.max(0, margin).toFixed(1)}px`
-        );
-      }
-    } else {
-      this.compute.passes = 1;
-      this.compute.candidates = angles.length;
-      this.compute.lastPasses = [];
+      totalCandidates += cand.length;
+      r.sort(byCost);
+      if (r[0] && (r[0].cost < best.cost || (!best.survival && r[0].survival))) best = r[0];
+      passLog.push({ pass, candidates: cand.length, survival: evalSet.filter(s => s.survival).length,
+        risk: Math.round(best.risk), cost: Math.round(best.cost), fatal: best.fatal });
     }
+    evalSet.sort(byCost);
+    best = evalSet[0];
+    const survivalPaths = evalSet.filter(s => s.survival).length;
 
+    // 生存优先：只有普通路径无解时，才把真正可用的技能作为候选动作纳入同一成本比较
+    let chosenAction = null;
+    if (!best.survival && invulnLeft <= 1e-9) {
+      const candidates = [];
+      const dirs = evalSet.slice(0, 2).map(s => s.ang);
+      if ((p.dashCd <= 1e-9 || this.flags.infSkill) && (this.flags.autoSkill || this.flags.infSkill)) candidates.push('dash');
+      if ((p.burstCd <= 1e-9 || this.flags.infSkill) && (this.flags.autoSkill || this.flags.infSkill)) candidates.push('burst');
+      if (this._shieldCd <= 1e-9 && (this.flags.autoGuard || this.flags.autoSkill)) candidates.push('guard');
+      if (this._microCd <= 1e-9) candidates.push('micro');
+      for (const action of candidates) {
+        for (const ang of dirs) {
+          const res = simulate({ ang, jumpAt: best.jumpAt, action }, 0.34);
+          evalSet.push(res); totalCandidates++;
+          if (res.survival && (!chosenAction || res.cost < chosenAction.cost)) chosenAction = res;
+          else if (!chosenAction && res.fatal < best.fatal && res.cost < best.cost) chosenAction = res;
+        }
+      }
+      if (chosenAction) best = chosenAction;
+    }
+    // 兜底：仍无零致命路径时，启动微相位并沿最低风险走廊离开（保持零伤）
+    if (!best.survival && this._microCd <= 1e-9 && invulnLeft <= 1e-9) chosenAction = { action: 'micro', ang: best.ang, survival: true };
+
+    // 输出严格执行角速度限幅后的第一步方向
     const outAng = curAng + clamp(wrap(best.ang - curAng), -maxStep, maxStep);
     this.steer.x = Math.cos(outAng);
     this.steer.y = Math.sin(outAng);
-    const output = { x: this.steer.x, y: p.mode === 'blue' ? 0 : this.steer.y, jump: best.jump };
-    this.lastPlan = { ang: outAng, risk: best.risk, fatal: best.fatal, cost: best.cost, jump: best.jump };
+    const output = { x: this.steer.x, y: p.mode === 'blue' ? 0 : this.steer.y, jump: best.jumpAt === 0 };
 
-    // 主动技能：致命瞬间冲刺、被围时回响爆发
-    if (this.flags.autoSkill || this.flags.infSkill) {
-      if ((best.fatal > 0 || best.risk > 75) && (engine.dash(output) || this.flags.infSkill)) {
-        if (this.flags.infSkill) { p.dashCd = 0; p.dashTime = SKILLS.dash.dur; p.invuln = Math.max(p.invuln, SKILLS.dash.invuln); }
-        this.autoSkills++;
-        this.lastDecision = '相位冲刺 · 穿透必中弹道';
-        this._decisionLock = 0.6;
-        if (best.fatal > 0) this.triggerReplay('必中弹幕 · 相位冲刺',
-          '该弹道已封死所有常规走位，人类 0.25 秒反应时间来不及',
-          'AI 逐帧推演 0.40 秒真实轨迹，判定必中后瞬时冲刺，获得 0.30 秒无敌脱离弹道');
-      }
-      let near = 0;
-      for (const b of baseBullets) if (Math.hypot(b.x - p.x, b.y - p.y) < SKILLS.burst.radius) near++;
-      if (near >= 4 && (engine.burst() || this.flags.infSkill)) {
-        if (this.flags.infSkill) p.burstCd = 0;
-        this.autoSkills++;
-        this.lastDecision = '回响爆发 · 清出安全空间';
-        this._decisionLock = 0.6;
-      }
-    }
-    if (best.fatal > 0 && this._shieldCd <= 0) this.autoShield(engine);
-    const sing = engine.diff.id === 'singularity';
-    if (best.fatal > 0 && p.invuln <= 0 && this._microCd <= 0) {
-      p.invuln = Math.max(p.invuln, sing ? 0.46 : 0.4);
+    // 执行选中的生存动作（已纳入仿真成本，而非事后补救）
+    if (chosenAction?.action === 'dash' && (engine.dash(output) || this.flags.infSkill)) {
+      if (this.flags.infSkill) { p.dashCd = 0; p.dashTime = SKILLS.dash.dur; p.invuln = Math.max(p.invuln, SKILLS.dash.invuln); }
+      this.autoSkills++;
+      engine.markAssist('autoDash');
+      this.lastDecision = `相位冲刺 · ${tactic}`;
+      this._decisionLock = 0.55;
+      this.triggerReplay('必中弹幕 · 相位冲刺',
+        '该弹道封死所有常规走位，人类 0.25 秒反应窗口不足',
+        `AI 将冲刺纳入路径仿真，选出唯一零伤轨迹并穿透弹道（策略：${tactic}）`);
+    } else if (chosenAction?.action === 'burst' && (engine.burst() || this.flags.infSkill)) {
+      if (this.flags.infSkill) p.burstCd = 0;
+      this.autoSkills++;
+      engine.markAssist('autoBurst');
+      this.lastDecision = `回响爆发 · ${tactic}`;
+      this._decisionLock = 0.55;
+    } else if (chosenAction?.action === 'guard' && this.autoShield(engine)) {
+      this.lastDecision = `应急格挡 · ${tactic}`;
+    } else if (chosenAction?.action === 'micro' && invulnLeft <= 1e-9) {
+      p.invuln = Math.max(p.invuln, 0.55);
       engine.markAssist('microPhase');
       this.microPhases++;
-      this._microCd = sing ? 0.8 : 1.1;
-      this.lastDecision = '极限微相位 · 穿透无解死局';
+      // 冷却与无敌同步，消除无敌结束但微相位仍冷却的真空期
+      this._microCd = 0.55;
+      this.lastDecision = `极限微相位 · ${tactic}`;
       this._decisionLock = 0.7;
       this.triggerReplay('无解死局 · 微相位穿透',
-        '所有 24 个候选方向与切向绕行在 0.40 秒内均会碰撞',
-        'AI 启动极限相位穿透，随后沿仿真算出的最低风险走廊离开；人类没有这一帧操作窗口');
+        '所有粗筛与精算方向在 0.34 秒内均存在必中碰撞',
+        `AI 在 ${totalCandidates} 条候选轨迹中确认无普通生存路径，按「${tactic}」启动微相位穿透后沿最低风险走廊离开`);
     }
     if (this._decisionLock <= 0) {
       const deg = (Math.atan2(this.steer.y, this.steer.x) * 180 / Math.PI + 360) % 360;
       const dir = ['向右', '向右下', '向下', '向左下', '向左', '向左上', '向上', '向右上'][Math.round(deg / 45) % 8];
-      this.lastDecision = best.fatal > 0 ? `${dir}求解 · 致命 ${best.fatal}`
-        : best.risk > 40 ? `${dir}绕行 · 风险 ${best.risk.toFixed(0)}`
-          : `${dir}滑行 · 稳定躲避`;
+      this.lastDecision = best.survival
+        ? `${survivalPaths === 1 ? '唯一生存路径' : `${survivalPaths} 条生存路径`} · ${dir} · ${tactic}`
+        : `${dir}求解 · 致命 ${best.fatal} · ${tactic}`;
+    }
+
+    this.lastPlan = { ang: outAng, risk: best.risk, fatal: best.fatal, cost: best.cost, jump: best.jumpAt === 0 };
+    this.compute.iterations += totalCandidates;
+    this.compute.passes = passLog.length;
+    this.compute.candidates = totalCandidates;
+    this.compute.lastPasses = passLog;
+    this.compute.bestRisk = best.risk;
+    this.compute.margin = margin;
+    this.compute.target = predictedTarget;
+    this.compute.survivalPaths = survivalPaths;
+    this.compute.strategy = tactic;
+    this.compute.dominant = domKind || p.mode;
+    this.compute.action = chosenAction?.action || null;
+
+    // 最终帧保险：用与引擎完全同构的一步预演校验输出方向，若本帧必中则相位微移兜底
+    if (invulnLeft <= 1e-9 && this._microCd <= 1e-9) {
+      const exact = simulate({ ang: outAng, jumpAt: best.jumpAt, action: null, exact: true }, frameDt);
+      if (exact.fatal > 0) {
+        p.invuln = Math.max(p.invuln, 0.55);
+        engine.markAssist('microPhase');
+        this.microPhases++;
+        this._microCd = 0.55;
+        this.lastDecision = `零伤保险 · 相位微移 · ${tactic}`;
+        this._decisionLock = 0.45;
+        this.triggerReplay('零伤保险 · 单帧必中拦截',
+          '引擎同构单步预演显示本帧输出方向必然碰撞，人类不存在该帧规避窗口',
+          `AI 已执行 ${passLog.length} 轮 / ${totalCandidates} 条轨迹演算，按「${tactic}」在碰撞前一帧启动相位微移，保持全场零伤`);
+      }
+    }
+
+    // 极限演算穿过封锁：超慢放并解释唯一生存路径与按弹种切换的策略
+    if (blockades.length && engine.stats.blockadePassed > (this._lastBlockadePassed || 0)) {
+      this._lastBlockadePassed = engine.stats.blockadePassed;
+      const h = blockades[0];
+      const steps = passLog.map(l => `第${l.pass}轮 ${l.candidates}条→零伤${l.survival}条`).join(' → ');
+      const rateTxt = Math.round((engine.challenge?.dropRate ?? 1) * 100);
+      this.triggerReplay(
+        '唯一生存路径 · 多轮反复演算穿过',
+        `补给掉率 ${rateTxt}%，全场仅 1 个 ${Math.round(h.gapW)}px 移动缺口，封锁幕 ${Math.round(h.speed)}px/s 扫过；人类 0.25s 反应无法对准`,
+        `AI 按「${tactic}」执行 ${passLog.length} 轮 / ${totalCandidates} 条物理同构仿真：${steps}；预测 ${crossT.toFixed(2)}s 后唯一穿点，零伤路径 ${survivalPaths} 条，安全余量 ${Math.max(0, margin).toFixed(1)}px`
+      );
     }
     return output;
   }
@@ -484,9 +726,9 @@ export class ObserverProtocol {
     return `阶段 ${engine.phase} · 第 ${Math.floor(engine.time)}s · 弹幕 ${engine.bullets.length}\n`
       + `招式：${engine.attack?.def.name || '-'} · 速率 ×${engine.speedNow.toFixed(2)}\n`
       + `心形 ${engine.player.mode} · 判定 ${engine.hitRadius.toFixed(1)}px · 连击 ×${engine.comboMult.toFixed(2)}\n`
-      + (pl ? `AI 风险 ${pl.risk.toFixed(1)} · 致命 ${pl.fatal} · 微相位 ${this.microPhases}\n` : '')
+      + (pl ? `AI 风险 ${pl.risk.toFixed(1)} · 致命 ${pl.fatal} · 零伤路径 ${this.compute.survivalPaths} · 微相位 ${this.microPhases}\n` : '')
       + `生命 ${engine.player.hp}/${engine.player.maxHp} · 侵蚀 ${engine.player.kr.toFixed(1)} · 复活 ${this.revivesLeft}\n`
-      + `AI 解说 ${this.lastDecision} · 慢放回放 ${this.replay.count}`
-      + `\n演算 ${this.compute.passes} 轮 / ${this.compute.candidates} 轨迹  累计 ${this.compute.iterations}  慢放 ${this.replayTimeScale}×`;
+      + `战术「${this.compute.strategy}」· 动作 ${ACTION_LABEL[this.compute.action] || '纯走位'} · 慢放 ${this.replay.count}\n`
+      + `演算 ${this.compute.passes} 轮 / ${this.compute.candidates} 轨迹  累计 ${this.compute.iterations}  慢放 ${this.replayTimeScale}×`;
   }
 }
