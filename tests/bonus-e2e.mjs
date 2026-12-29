@@ -293,10 +293,10 @@ try {
     await evalJS(`EchoDodge.toggleObserverPanel(true)`);
     await evalJS(`document.querySelector('.obs-custom[data-custom="pure"]').click()`);
     let r = await evalJS(`(() => ({ path: EchoDodge.observer.flags.pathViz, safe: EchoDodge.observer.flags.safeViz,
-      choke: EchoDodge.observer.flags.choke, custom: document.querySelectorAll('.obs-custom').length }))()`);
+      saturation: EchoDodge.observer.flags.saturation, custom: document.querySelectorAll('.obs-custom').length }))()`);
     assert.equal(r.path, false, '纯享模式应关闭轨迹');
     assert.equal(r.safe, false, '纯享模式应关闭热区');
-    assert.equal(r.choke, true);
+    assert.equal(r.saturation, true);
     assert.equal(r.custom, 4);
     await evalJS(`document.querySelector('.obs-pills[data-obs-group="replayScale"] button[data-val="0.12"]').click()`);
     await evalJS(`document.querySelector('.obs-pills[data-obs-group="computePasses"] button[data-val="8"]').click()`);
@@ -305,12 +305,16 @@ try {
     await evalJS(`document.getElementById('btn-observer-close').click(); document.getElementById('btn-obs-spectacle').click()`);
     await evalJS(`EchoDodge.startRun()`);
     r = await evalJS(`(() => ({ diff: EchoDodge.engine.diff.id, drop: EchoDodge.engine.challenge.dropRate,
-      choke: EchoDodge.engine.challenge.choke, path: EchoDodge.observer.flags.pathViz }))()`);
+      saturation: EchoDodge.engine.challenge.saturation, corridor: !!EchoDodge.engine.corridor, path: EchoDodge.observer.flags.pathViz }))()`);
+    assert.equal(r.corridor, true, '极度困难引擎应形成唯一零伤走廊');
     await evalJS(`EchoDodge.toggleObserverPanel(true); document.getElementById('btn-obs-limit').click(); EchoDodge.startRun()`);
-    const lim = await evalJS(`(() => ({ drop: EchoDodge.engine.challenge.dropRate, choke: EchoDodge.engine.challenge.choke,
+    const lim = await evalJS(`(() => ({ drop: EchoDodge.engine.challenge.dropRate, saturation: EchoDodge.engine.challenge.saturation,
+      width: EchoDodge.engine.corridorWidth, blockades: EchoDodge.engine.hazards.filter(h => h.kind === 'blockade').length,
       pass: EchoDodge.observer.flags.computePasses, scale: EchoDodge.observer.flags.replayScale }))()`);
     assert.equal(lim.drop, 0);
-    assert.equal(lim.choke, true);
+    assert.equal(lim.saturation, true);
+    assert.equal(lim.width, 36);
+    assert.equal(lim.blockades, 0, '不再生成封锁幕唯一突破点');
     assert.equal(lim.pass, 6);
     assert.equal(lim.scale, 0.18);
     return true;

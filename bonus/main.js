@@ -96,10 +96,10 @@ function startRun({ diff = null, seed = null } = {}) {
   const custom = observer.loadCustom();
   if (!custom && spectacleArmed) observer.applyPreset('spectacle');
   difficulty = diff || difficulty;
-  const challenge = (observer.flags.choke || observer.flags.dropRate < 1) ? {
+  const challenge = (observer.flags.saturation || observer.flags.dropRate < 1) ? {
     dropRate: observer.flags.dropRate,
-    choke: observer.flags.choke,
-    chokeGap: observer.flags.chokeGap,
+    saturation: observer.flags.saturation,
+    corridorWidth: observer.flags.corridorWidth,
   } : null;
   engine = new DodgeEngine({ difficulty, seed, observer, challenge });
   observer.syncEngine(engine, 0);
@@ -141,7 +141,7 @@ function refreshObserverPanel() {
   $$('.obs-pills').forEach(g => {
     const key = g.dataset.obsGroup;
     g.querySelectorAll('button').forEach(b => {
-      const v = key === 'choke' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
+      const v = key === 'saturation' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
       b.classList.toggle('active', v === observer.flags[key]);
     });
   });
@@ -149,7 +149,7 @@ function refreshObserverPanel() {
   $$('.obs-custom').forEach(b => b.classList.remove('active'));
   $('#btn-obs-spectacle').classList.toggle('on',
     observer.flags.autoPilot && observer.flags.pathViz && observer.flags.showDecision && !observer.flags.god);
-  $('#btn-obs-limit')?.classList.toggle('on', observer.flags.choke && observer.flags.dropRate === 0);
+  $('#btn-obs-limit')?.classList.toggle('on', observer.flags.saturation && observer.flags.dropRate === 0);
   $('#observer-status').textContent = engine
     ? (engine.assisted ? `辅助局：${engine.assistFlags.slice(0, 4).join(' / ')}` : '协议待命')
     : '协议已解锁 · 进入战斗后可注入指令';
@@ -405,7 +405,7 @@ $('#btn-observer-disable').addEventListener('click', () => {
 $$('.obs-toggle, .obs-hero').forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.obs;
   observer.setFlag(k, !observer.flags[k]);
-  if (['choke', 'pathViz', 'safeViz', 'showDecision', 'autoReplay'].includes(k)) observer.setCustomFlag(k, observer.flags[k]);
+  if (['saturation', 'corridorWidth', 'pathViz', 'safeViz', 'showDecision', 'autoReplay'].includes(k)) observer.setCustomFlag(k, observer.flags[k]);
   if (k === 'autoPilot' && observer.flags.autoPilot) {
     observer.flags.autoSkill = true;
   }
@@ -428,9 +428,9 @@ $$('.obs-custom').forEach(b => b.addEventListener('click', () => {
 $$('.obs-pills').forEach(g => g.querySelectorAll('button').forEach(b => {
   b.addEventListener('click', () => {
     const key = g.dataset.obsGroup;
-    const val = key === 'choke' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
+    const val = key === 'saturation' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
     observer.setFlag(key, val);
-    if (['replayScale', 'replayDur', 'computePasses', 'dropRate', 'chokeGap', 'choke'].includes(key)) observer.setCustomFlag(key, val);
+    if (['replayScale', 'replayDur', 'computePasses', 'dropRate', 'corridorWidth', 'saturation'].includes(key)) observer.setCustomFlag(key, val);
     refreshObserverPanel();
   });
 }));
@@ -450,25 +450,34 @@ $('#title-footer').addEventListener('pointerdown', () => { footTimer = setTimeou
 
 let last = performance.now(), acc = 0, lastUi = 0;
 function frame(now) {
+  // 先注册下一帧：任何单帧异常都不得终止整个循环，否则表现为「键能按但画面彻底不动」
+  requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  observer.tickReplay(dt);
-  if (engine && currentScreen === 'battle' && !paused) {
-    acc += dt * observer.replayTimeScale;
-    let steps = 0;
-    while (acc >= 1 / 60 && steps < 4) {
-      if (engine.state === 'playing') {
-        observer.syncEngine(engine, 1 / 60);
-        const auto = observer.flags.autoPilot ? observer.autoInput(engine, 1 / 60) : null;
-        engine.step(1 / 60, auto || readInput());
+  try {
+    observer.tickReplay(dt);
+    if (engine && currentScreen === 'battle' && !paused) {
+      acc = Math.min(acc + dt * observer.replayTimeScale, 1 / 60 * 5);
+      let steps = 0;
+      while (acc >= 1 / 60 && steps < 4) {
+        if (engine.state === 'playing') {
+          observer.syncEngine(engine, 1 / 60);
+          const auto = observer.flags.autoPilot ? observer.autoInput(engine, 1 / 60) : null;
+          engine.step(1 / 60, auto || readInput());
+        }
+        acc -= 1 / 60; steps++;
       }
-      acc -= 1 / 60; steps++;
+      renderer.render(engine, observer, dt);
+      if (now - lastUi >= 60) { lastUi = now; updateBattleUI(); }
+      consumeEvents();
+      // 兜底：即便 defeat 事件被丢弃，也必须进入结算而不是停在最后一帧
+      if (engine.state === 'defeat' && currentScreen === 'battle') finishRun();
     }
-    renderer.render(engine, observer, dt);
-    if (now - lastUi >= 60) { lastUi = now; updateBattleUI(); }
-    consumeEvents();
+  } catch (err) {
+    console.error('[回响审判] 帧循环已安全恢复：', err);
+    acc = 0;
+    if (engine && engine.state === 'defeat' && currentScreen === 'battle') finishRun();
   }
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 renderTitle();

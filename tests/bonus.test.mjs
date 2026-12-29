@@ -198,22 +198,24 @@ test('慢放默认关闭，手动开启后可回放并解说 AI 通过机制', (
   assert.equal(obs.replayTimeScale, 1);
 });
 
-test('自定义模式：唯一突破点 / 零补给 / 多轮反复演算 / 慢放可选', () => {
+test('自定义模式：饱和弹幕唯一零伤走廊 / 零补给 / 多轮反复演算 / 慢放可选', () => {
   const obs = new ObserverProtocol();
   const msg = obs.applyCustomMode('limit');
   assert.ok(msg.includes('AI 极限演算'));
   assert.equal(obs.flags.dropRate, 0);
-  assert.equal(obs.flags.choke, true);
+  assert.equal(obs.flags.saturation, true);
+  assert.equal(obs.flags.corridorWidth, 36);
   assert.equal(obs.flags.computePasses, 6);
   assert.equal(obs.flags.replayScale, 0.18);
   assert.equal(obs.flags.replayDur, 3.2);
   assert.equal(obs.flags.autoReplay, false, '极限模式慢放必须默认关闭');
   const e = new DodgeEngine({ difficulty: 'singularity', seed: 7, observer: obs,
-    challenge: { dropRate: 0, choke: true, chokeGap: 34, chokePeriod: 15, chokeSpeed: 100, gapSpeed: 62 } });
+    challenge: { dropRate: 0, saturation: true, corridorWidth: 36 } });
   obs.syncEngine(e, 0);
-  for (let i = 0; i < 60 * 16 && e.stats.blockades < 1; i++) e.step(1 / 60, { x: 0, y: 0 });
-  const b = e.hazards.find(h => h.kind === 'blockade');
-  assert.ok(b, '极限模式应生成唯一突破点封锁幕');
+  for (let i = 0; i < 60 * 2; i++) e.step(1 / 60, { x: 0, y: 0 });
+  assert.ok(e.corridor, '极限模式应形成唯一零伤走廊');
+  assert.equal(e.corridor.half * 2, 36);
+  assert.equal(e.hazards.filter(h => h.kind === 'blockade').length, 0, '不再生成封锁幕');
   assert.equal(e.pickups.length, 0, '零补给不应生成任何拾取物');
   e.player.invuln = 99;
   let sawTarget = false;
@@ -224,7 +226,7 @@ test('自定义模式：唯一突破点 / 零补给 / 多轮反复演算 / 慢�
   }
   assert.ok(obs.compute.passes >= 6, 'AI 应执行 6 轮反复演算');
   assert.ok(obs.compute.iterations > 100, 'AI 应累计多轮轨迹计算');
-  assert.ok(sawTarget, 'AI 应预测唯一突破点坐标');
+  assert.ok(sawTarget, 'AI 应预测唯一零伤走廊未来中心');
   assert.equal(obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过'), false, '未手动开启时不得慢放');
   obs.setFlag('autoReplay', true);
   assert.equal(obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过'), true, '手动开启后可慢放');
@@ -235,7 +237,8 @@ test('自定义模式：唯一突破点 / 零补给 / 多轮反复演算 / 慢�
 test('相位复活在弹幕遍历中途触发不应崩溃', () => {
   const obs = new ObserverProtocol();
   obs.applyCustomMode('limit');
-  const e = new DodgeEngine({ difficulty: 'singularity', seed: 11, observer: obs });
+  obs.setFlag('saturation', false); // 关闭唯一零伤走廊，专测遍历中途复活
+  const e = new DodgeEngine({ difficulty: 'normal', seed: 11, observer: obs });
   obs.syncEngine(e, 0);
   e.player.hp = 1; e.player.invuln = 0;
   for (let i = 0; i < 60; i++) spawnBall(e, { x: e.player.x - 12 + i * 0.3, y: e.player.y, vx: 90, vy: 0, r: 4 });

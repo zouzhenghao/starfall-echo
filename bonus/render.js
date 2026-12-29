@@ -41,6 +41,7 @@ export class Renderer {
     ctx.fillRect(0, 0, W, H);
     ctx.translate(sx, sy);
     this._grid(ctx, engine.time);
+    this._corridor(ctx, engine.corridor);
 
     const flags = observer?.flags || {};
     const replay = observer?.replay?.active;
@@ -65,6 +66,21 @@ export class Renderer {
     ctx.strokeStyle = 'rgba(230,240,255,.9)';
     ctx.lineWidth = 2;
     ctx.strokeRect(1, 1, W - 2, H - 2);
+  }
+
+  _corridor(ctx, c) {
+    if (!c) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(142,245,194,.055)';
+    ctx.fillRect(0, c.cy - c.half, W, c.half * 2);
+    ctx.strokeStyle = 'rgba(142,245,194,.45)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(0, c.cy - c.half); ctx.lineTo(W, c.cy - c.half);
+    ctx.moveTo(0, c.cy + c.half); ctx.lineTo(W, c.cy + c.half);
+    ctx.stroke();
+    ctx.restore();
   }
 
   _grid(ctx, t) {

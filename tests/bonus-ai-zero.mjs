@@ -30,8 +30,7 @@ function runZero(diff, seed, mode = null) {
     micro: obs.microPhases, skills: obs.autoSkills, revives: 3 - obs.revivesLeft,
     replays: obs.replay.count, passes: obs.compute.passes,
     iters: maxIters, minSurvival, tactics: [...tactics].join('/'),
-    blockades: e.stats.blockades, blockadePassed: e.stats.blockadePassed,
-    blockHits: e.stats.blockadeHits, assisted: e.assisted,
+    corridorSteps: e.stats.corridorSteps, assisted: e.assisted,
   };
 }
 
@@ -49,18 +48,18 @@ for (const d of DIFFICULTIES) {
   console.log(`  → ${d.name}：命中合计 ${hits} · 最短存活 ${minT.toFixed(1)}s\n`);
 }
 
-console.log('=== 自定义极限模式（零补给 / 唯一突破点 / 超慢放） ===');
+console.log('=== 自定义极限模式（零补给 / 饱和弹幕唯一零伤走廊 / 慢放可选） ===');
 const MODES = ['bridge', 'limit', 'pure', 'speedrun'];
 for (const mode of MODES) {
   const m = CUSTOM_MODES[mode];
-  let hits = 0, passed = 0, blockades = 0;
+  let hits = 0, steps = 0;
   for (const seed of SEEDS.slice(0, 2)) {
     const r = runZero('singularity', seed, mode);
-    hits += r.hits; passed += r.blockadePassed; blockades += r.blockades;
-    console.log(`  [${m.name}] seed ${seed}: ${r.time.toFixed(1)}s 命中 ${r.hits} 封锁 ${r.blockadePassed}/${r.blockades} 微相位 ${r.micro} 技能 ${r.skills} 复活 ${r.revives} 慢放 ${r.replays} 演算轮 ${r.passes} 累计 ${r.iters} 战术 ${r.tactics}`);
-    if (r.hits > 0 || r.state !== 'playing' || r.revives > 0) failed++;
+    hits += r.hits; steps += r.corridorSteps;
+    console.log(`  [${m.name}] seed ${seed}: ${r.time.toFixed(1)}s 命中 ${r.hits} 走廊推进 ${r.corridorSteps} 次 微相位 ${r.micro} 技能 ${r.skills} 复活 ${r.revives} 慢放 ${r.replays} 演算轮 ${r.passes} 累计 ${r.iters} 战术 ${r.tactics}`);
+    if (r.hits > 0 || r.state !== 'playing' || r.revives > 0 || r.corridorSteps < 1) failed++;
   }
-  console.log(`  → ${m.name}：命中 ${hits} · 穿过封锁 ${passed}/${blockades}\n`);
+  console.log(`  → ${m.name}：命中 ${hits} · 沿唯一走廊推进 ${steps} 次\n`);
 }
 
 assert.equal(failed, 0, `存在 ${failed} 组未达零伤全存活`);

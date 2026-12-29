@@ -561,6 +561,11 @@ function tickAutoPick(dt) {
     else if (engine.state === 'eventChoice') {
       const i = engine.eventChoices.findIndex(c => !c.dustCost || engine.stats.dust >= c.dustCost);
       if (i >= 0) engine.applyEventChoice(i);
+      else {
+        // 极端零补给下若全部选项都需星尘，免费放行首项，杜绝状态机永久停在 eventChoice
+        engine.eventChoices[0].dustCost = 0;
+        engine.applyEventChoice(0);
+      }
     }
   }
   ui.showOverlay('overlay-levelup', false);
@@ -829,8 +834,11 @@ function frame(ts) {
     if ((observer.flags.autoPilot || observer.flags.autoUlt) && engine.energy >= engine.maxEnergy && engine.ultCd <= 0) triggerUltimate();
     acc += dt * observer.replayTimeScale * (observer.flags.slowMo ? 0.5 : speed);
     const step = 1 / 60;
+    const maxSteps = renderer.fpsAvg < 30 ? 4 : 8;
+    // 高倍速切回时丢弃积压时间，避免长时间每帧跑满上限导致画面停滞
+    acc = Math.min(acc, step * (maxSteps + 2));
     let n = 0;
-    while (acc >= step && n < 8 && engine.state === 'playing') {
+    while (acc >= step && n < maxSteps && engine.state === 'playing') {
       observer.syncEngine(engine, step);
       const v = observer.flags.autoPilot ? observer.autoInput(engine, step) : input.getVector();
       engine.step(step, { x: v.x, y: v.y, dodge: observer.flags.autoPilot ? v.dodge : input.consumeDodge() });
@@ -838,6 +846,8 @@ function frame(ts) {
     }
     consumeEvents();
   }
+  // 兜底：结算状态未弹出面板时强制收尾，避免停在最后一帧
+  if (running && (engine.state === 'victory' || engine.state === 'defeat')) finishRun();
   renderer.render(engine, dt);
   if (ts - lastHudUpdate > 60) {
     lastHudUpdate = ts;

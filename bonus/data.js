@@ -1,5 +1,5 @@
 // 回响审判 · 躲避球 2.0 —— 无剧情连续弹幕躲避数据表
-export const VERSION = '2.5.0';
+export const VERSION = '2.6.0';
 export const ARENA = { w: 360, h: 216 };
 export const SOUL_BASE = { speed: 132, radius: 5.2, hitRadius: 2.9, gravity: 560, jump: 255 };
 
@@ -30,17 +30,20 @@ export const DIFFICULTIES = [
   },
   {
     id: 'singularity', name: '极度困难', en: 'AI ONLY', icon: '◉', aiOnly: true,
-    desc: '只有 AI 才能完成 · 弹幕近乎无解 · 开启「AI 观赏模式」看它穿过死局（慢放可选）',
+    desc: '只有 AI 才能完成 · 满屏饱和弹幕只留 1 条漂移零伤走廊 · 开启「AI 观赏模式」看它穿行',
     bulletSpeed: 1.88, density: 2.0, hitbox: 1.05, hp: 5, kr: 2.0,
     ramp: 2.2, skillCd: 1.35, scoreMult: 4.2, hint: false, mindRead: true, telegraph: 0.56,
   },
 ];
 export const DIFFICULTY_MAP = Object.fromEntries(DIFFICULTIES.map(d => [d.id, d]));
 
+// 饱和弹幕唯一走廊：弹幕铺满全场，仅沿一条持续漂移的窄带分流，AI 必须反复演算沿唯一零伤路径穿行
+export const CORRIDOR = { minWidth: 28, maxWidth: 60, drift: 0.52, amplitude: 0.36 };
+
 export const CHALLENGE_MODES = {
-  standard: { id: 'standard', name: '常规', dropRate: 1, choke: false, chokeGap: 28, chokePeriod: 18, chokeSpeed: 95, gapSpeed: 70 },
-  bridge:   { id: 'bridge', name: '零补给 · 独木桥', dropRate: 0.04, choke: true, chokeGap: 34, chokePeriod: 18, chokeSpeed: 88, gapSpeed: 62 },
-  limit:    { id: 'limit', name: 'AI 极限演算', dropRate: 0, choke: true, chokeGap: 34, chokePeriod: 15, chokeSpeed: 100, gapSpeed: 62 },
+  standard: { id: 'standard', name: '常规', dropRate: 1, saturation: false, corridorWidth: 40 },
+  bridge:   { id: 'bridge', name: '零补给 · 独木桥', dropRate: 0.04, saturation: true, corridorWidth: 40 },
+  limit:    { id: 'limit', name: 'AI 极限演算', dropRate: 0, saturation: true, corridorWidth: 36 },
 };
 
 export const HEART_MODES = {
@@ -90,24 +93,24 @@ export const OBSERVER_PRESETS = {
   stress:      { name: '极限压测', desc: '自动躲避 + 2× 弹速 + 遥测', flags: { autoPilot: true, timeScale: 2, pathViz: true, telemetry: true, autoSkill: true } },
   spectacle:   { name: 'AI 观赏', desc: '纯 AI 极限走位 + 轨迹/热区 + 中文解说，不开无敌（慢放默认关闭，可手动开启）',
     flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: false, autoSkill: true } },
-  limit:       { name: 'AI 极限演算', desc: '零补给 + 唯一突破点 + 6 轮反复演算（慢放默认关闭，可手动开启）',
+  limit:       { name: 'AI 极限演算', desc: '零补给 + 满屏饱和弹幕唯一零伤走廊 + 6 轮反复演算（慢放默认关闭，可手动开启）',
     flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: false, autoSkill: true, autoRevive: true,
-      dropRate: 0, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.18, replayDur: 3.2 } },
+      dropRate: 0, saturation: true, corridorWidth: 36, computePasses: 6, replayScale: 0.18, replayDur: 3.2 } },
   reset:       { name: '全部关闭', desc: '关闭所有辅助能力', flags: {} },
 };
 
 // 自定义模式：与观测者面板一一对应，配置跨局持久化
 export const CUSTOM_MODES = {
-  bridge: { name: '零补给 · 独木桥', desc: '掉率 4% · 34px 唯一缺口 · 4 轮演算',
-    cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
+  bridge: { name: '零补给 · 独木桥', desc: '掉率 4% · 40px 唯一零伤走廊 · 4 轮演算',
+    cfg: { dropRate: 0.04, saturation: true, corridorWidth: 40, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
       pathViz: true, safeViz: true, showDecision: true, autoReplay: false, autoSkill: true } },
-  limit: { name: 'AI 极限演算', desc: '掉率 0% · 34px 窄缺口 · 6 轮演算（慢放可选）',
-    cfg: { dropRate: 0, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
+  limit: { name: 'AI 极限演算', desc: '掉率 0% · 36px 唯一零伤走廊 · 6 轮演算（慢放可选）',
+    cfg: { dropRate: 0, saturation: true, corridorWidth: 36, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
       pathViz: true, safeViz: true, showDecision: true, autoReplay: false, autoSkill: true, autoRevive: true } },
-  pure: { name: '纯享 · 无轨迹', desc: '唯一突破点，不显示轨迹与热区，慢放可选',
-    cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
+  pure: { name: '纯享 · 无轨迹', desc: '唯一零伤走廊，不显示轨迹与热区，慢放可选',
+    cfg: { dropRate: 0.04, saturation: true, corridorWidth: 40, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
       pathViz: false, safeViz: false, showDecision: true, autoReplay: false, autoSkill: true } },
-  speedrun: { name: '极速演算', desc: '2× 弹速，看高速下 AI 如何穿点',
-    cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
+  speedrun: { name: '极速演算', desc: '2× 弹速，看高速下 AI 如何沿唯一走廊穿行',
+    cfg: { dropRate: 0.04, saturation: true, corridorWidth: 40, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
       timeScale: 2, pathViz: true, safeViz: true, showDecision: true, autoReplay: false, autoSkill: true } },
 };
