@@ -55,6 +55,7 @@
       <div class="meta-line">
         <span id="score-tag" class="chip">分数 0</span>
         <span id="combo-tag" class="chip chip-combo">连击 ×1.00</span>
+        <span id="trial-tag" class="chip chip-trial"></span>
         <span id="soul-tag" class="chip chip-soul">♥ 红心 · 自由移动</span>
         <span id="assist-tag" class="chip chip-assist hidden">辅助局</span>
       </div>
@@ -112,6 +113,7 @@
   <section id="screen-result" class="screen">
     <div class="result-wrap">
       <div id="result-icon" class="result-icon">✕</div>
+      <div id="result-rank" class="result-rank hidden"></div>
       <h2 id="result-title">心形碎裂</h2>
       <p id="result-sub" class="result-sub"></p>
       <div id="result-stats" class="result-stats"></div>
@@ -143,11 +145,11 @@
       <div class="observer-section">
         <div class="observer-label">一键预设</div>
         <div class="obs-preset-row">
-          <button id="btn-obs-spectacle" class="obs-spectacle" title="锁定极度困难 + 纯 AI 极限走位 + 轨迹热区 + 人类躲不掉瞬间慢动作解说">
-            <span>◉</span><span><strong>AI 观赏模式</strong><small>极度困难 · 不开无敌 · 人类躲不掉时自动慢放讲解</small></span><em>一键进入</em>
+          <button id="btn-obs-spectacle" class="obs-spectacle" title="锁定极度困难 + 纯 AI 极限走位 + 轨迹热区（慢放默认关闭，可在面板手动开启）">
+            <span>◉</span><span><strong>AI 观赏模式</strong><small>极度困难 · 不开无敌 · 慢放可选</small></span><em>一键进入</em>
           </button>
-          <button id="btn-obs-limit" class="obs-spectacle" title="零补给 + 唯一突破点 + 6 轮反复演算 + 0.18× 流畅慢放讲解">
-            <span>◎</span><span><strong>AI 极限演算</strong><small>道具归零 · 唯一缺口 · 反复计算 · 流畅慢放讲解</small></span><em>一键进入</em>
+          <button id="btn-obs-limit" class="obs-spectacle" title="零补给 + 唯一突破点 + 6 轮反复演算（慢放默认关闭，可在面板手动开启）">
+            <span>◎</span><span><strong>AI 极限演算</strong><small>道具归零 · 唯一缺口 · 反复计算 · 慢放可选</small></span><em>一键进入</em>
           </button>
           <div class="obs-preset-row">
           <button class="obs-preset" data-preset="spectacle">◉ AI 观赏</button>
@@ -173,7 +175,7 @@
             <button class="obs-toggle" data-obs="pathViz">▤ 预测轨迹 <em>OFF</em></button>
             <button class="obs-toggle" data-obs="safeViz">◎ 危险热区 <em>OFF</em></button>
             <button class="obs-toggle" data-obs="telemetry">▦ 遥测叠层 <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="autoReplay" title="人类躲不掉的瞬间自动 0.22× 慢放，并讲解 AI 靠什么通过">◉ 极限慢放解说 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="autoReplay" title="默认关闭；手动开启后仅在极难局人类不可达瞬间慢放并解释 AI 怎么通过">◉ 慢动作讲解（可选） <em>OFF</em></button>
             <button class="obs-toggle" data-obs="showDecision" title="用中文实时解说 AI 每一步在做什么">✦ AI 决策解说 <em>OFF</em></button>
             <button class="obs-toggle" data-obs="autoRevive" title="致命瞬间自动相位复活（每局 3 次）并清屏">♥ 相位复活 <em>OFF</em></button>
             <button class="obs-toggle" data-obs="dodgeBoost" title="冲刺与回响爆发冷却减半">↯ 极速技能 <em>OFF</em></button>
@@ -212,7 +214,7 @@
             <button class="obs-toggle" data-obs="pathViz" title="显示 AI 轨迹与预测穿点">▤ 显示轨迹 <em>OFF</em></button>
             <button class="obs-toggle" data-obs="safeViz" title="显示危险热区">◎ 危险热区 <em>OFF</em></button>
             <button class="obs-toggle" data-obs="showDecision" title="显示 AI 演算轮数与决策">✦ 演算解说 <em>OFF</em></button>
-            <button class="obs-toggle" data-obs="autoReplay" title="极难局人类躲不掉瞬间自动慢放并讲解">◉ 极难慢放讲解 <em>OFF</em></button>
+            <button class="obs-toggle" data-obs="autoReplay" title="默认关闭；手动开启后极难局才慢放并讲解">◉ 慢动作讲解（可选） <em>OFF</em></button>
           </div>
           <div class="observer-row"><span>慢放倍速</span>
             <div class="obs-pills" data-obs-group="replayScale">

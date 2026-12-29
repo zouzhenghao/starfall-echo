@@ -3,7 +3,7 @@
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
   ENEMIES, BOSSES, BIOMES, EVENTS, SYNERGIES, SYNERGY_MAP, BOONS, AFFIXES,
-  ULTIMATES, COMBO_RANKS, CONTRACTS, LORE_MAP, SHIP_OFFERS, DIFFICULTIES, DIFFICULTY_MAP, EVENT_CHOICES, CHASER_SPEED_RATIO, CHALLENGE_MODES,
+  ULTIMATES, COMBO_RANKS, CONTRACTS, BOUNTIES, LORE_MAP, SHIP_OFFERS, DIFFICULTIES, DIFFICULTY_MAP, EVENT_CHOICES, CHASER_SPEED_RATIO, CHALLENGE_MODES,
 } from './data.js';
 import { RNG, dailySeed, dailyKey } from './rng.js';
 import { talentBonuses } from './storage.js';
@@ -136,6 +136,10 @@ export class GameEngine {
     this.contracts = this.rng.shuffle(CONTRACTS).slice(0, 3).map(def => ({
       def, progress: 0, done: false,
     }));
+    this.bountyIndex = 0;
+    this.bountyProgress = 0;
+    this.bountiesDone = 0;
+    this.bountyBannerTimer = 0;
     this.lastBiome = null;
     this.stats = {
       kills: 0, score: 0, dust: 0, damageDealt: 0, damageTaken: 0,
@@ -400,6 +404,7 @@ export class GameEngine {
     if (p.dodgeCd > 0) p.dodgeCd = Math.max(0, p.dodgeCd - dt);
     if (p.dodgeTime > 0) p.dodgeTime -= dt;
     if (this.eventBannerTimer > 0) this.eventBannerTimer -= dt;
+    if (this.bountyBannerTimer > 0) this.bountyBannerTimer = Math.max(0, this.bountyBannerTimer - dt);
     if (this.ultCd > 0) this.ultCd -= dt;
     if (this.ultTimer > 0) {
       this.ultTimer -= dt;
@@ -417,6 +422,7 @@ export class GameEngine {
       this._triggerWave();
     }
     this._updateContracts();
+    this._updateBounties();
     if (this.eventChoiceTimer > 0) {
       this.eventChoiceTimer -= dt;
       if (this.eventChoiceTimer <= 0) {
@@ -540,27 +546,29 @@ export class GameEngine {
     this.emit('wave', { index: this.waveIndex, count });
   }
 
+  _trackValue(track) {
+    const s = this.stats;
+    switch (track) {
+      case 'kills': return s.kills;
+      case 'combo': return s.maxCombo;
+      case 'dodges': return s.dodges;
+      case 'level': return this.player.level;
+      case 'time': return this.time;
+      case 'evolutions': return s.evolutions;
+      case 'synergies': return this.activeSynergies.length;
+      case 'bosses': return s.bossesKilled;
+      case 'noHitStreak': return this.noHitStreak;
+      case 'ults': return s.ults;
+      case 'fevers': return s.fevers;
+      case 'boons': return this.boons.length;
+      default: return 0;
+    }
+  }
+
   _updateContracts() {
     for (const c of this.contracts) {
       if (c.done) continue;
-      const s = this.stats;
-      let v = 0;
-      switch (c.def.track) {
-        case 'kills': v = s.kills; break;
-        case 'combo': v = s.maxCombo; break;
-        case 'dodges': v = s.dodges; break;
-        case 'level': v = this.player.level; break;
-        case 'time': v = this.time; break;
-        case 'evolutions': v = s.evolutions; break;
-        case 'synergies': v = this.activeSynergies.length; break;
-        case 'bosses': v = s.bossesKilled; break;
-        case 'noHitStreak': v = this.noHitStreak; break;
-        case 'ults': v = this.stats.ults; break;
-        case 'fevers': v = this.stats.fevers; break;
-        case 'boons': v = this.boons.length; break;
-        default: break;
-      }
-      c.progress = Math.min(c.def.goal, v);
+      c.progress = Math.min(c.def.goal, this._trackValue(c.def.track));
       if (c.progress >= c.def.goal) {
         c.done = true;
         const r = c.def.reward || {};
@@ -570,6 +578,28 @@ export class GameEngine {
         if (r.reroll) this.rerolls += r.reroll;
         this.emit('contract', { contract: c.def, reward: r });
       }
+    }
+  }
+
+  // 星环悬赏：单条推进的目标链，达成即领奖并解锁下一目标；
+  // 极限零补给局只发放星尘与星能，不提供回血/重抽，保持「唯一生存路径」语义
+  _updateBounties() {
+    while (this.bountyIndex < BOUNTIES.length) {
+      const def = BOUNTIES[this.bountyIndex];
+      const progress = Math.min(def.goal, this._trackValue(def.track));
+      this.bountyProgress = progress;
+      if (progress < def.goal) break;
+      const strict = (this.challenge.dropRate ?? 1) < 1;
+      const r = strict ? { dust: def.reward.dust, energy: def.reward.energy } : (def.reward || {});
+      if (r.dust) this.stats.dust += r.dust;
+      if (r.heal) this.player.hp = Math.min(this.player.maxHp, this.player.hp + r.heal);
+      if (r.energy) this._gainEnergy(r.energy);
+      if (r.reroll) this.rerolls += r.reroll;
+      this.bountyIndex++;
+      this.bountyProgress = 0;
+      this.bountiesDone++;
+      this.bountyBannerTimer = 2.6;
+      this.emit('bounty', { bounty: def, reward: r, done: this.bountiesDone, total: BOUNTIES.length });
     }
   }
 
@@ -2144,6 +2174,8 @@ export class GameEngine {
       boons: [...this.boons],
       contractsDone: this.contracts.filter(c => c.done).length,
       contractsTotal: this.contracts.length,
+      bountiesDone: this.bountiesDone,
+      bountiesTotal: BOUNTIES.length,
       difficulty: this.difficulty,
       difficultyName: this.diff.name,
       exposures: this.stats.exposures,

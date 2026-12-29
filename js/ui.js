@@ -2,7 +2,7 @@
 import {
   CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, RELIC_MAP,
   ENEMIES, BOSSES, TALENTS, ACHIEVEMENTS, RARITY, MODE_NAMES, BOON_MAP, SYNERGY_MAP,
-  SYNERGIES, BOONS, ULTIMATES, COMBO_RANKS, LORE, CONTRACTS, DIFFICULTY_MAP,
+  SYNERGIES, BOONS, ULTIMATES, COMBO_RANKS, LORE, CONTRACTS, BOUNTIES, DIFFICULTY_MAP,
 } from './data.js';
 import { talentCost } from './storage.js';
 
@@ -176,7 +176,26 @@ export class UI {
     bind('set-vibrate', 'vibrate', el => el.checked);
   }
 
-  renderChoices(choices, onPick, rerolls, onReroll, boonMode = false, meta = null, aiPick = -1) {
+  // 武器升级的实际数值预览：让玩家看清这一级到底带来什么，而不是只看到抽象描述
+  _weaponPreview(engine, c) {
+    if (!engine || c.type !== 'weapon' || c.type === 'evolve') return '';
+    const cur = engine.weapons.find(w => w.id === c.id);
+    const next = engine.weaponStats({ id: c.id, level: (cur?.level || 0) + 1 });
+    if (!next) return '';
+    const prev = cur ? engine.weaponStats(cur) : null;
+    const parts = [];
+    if (prev) {
+      if (Math.round(prev.damage) !== Math.round(next.damage)) parts.push(`伤害 ${Math.round(prev.damage)}→${Math.round(next.damage)}`);
+      if (Math.abs(prev.cooldown - next.cooldown) > 0.01) parts.push(`冷却 ${prev.cooldown.toFixed(2)}→${next.cooldown.toFixed(2)}s`);
+      if (next.count !== prev.count) parts.push(`弹数 ${prev.count}→${next.count}`);
+      if (next.radius && Math.round(next.radius) !== Math.round(prev.radius)) parts.push(`范围 ${Math.round(prev.radius)}→${Math.round(next.radius)}`);
+    } else {
+      parts.push(`伤害 ${Math.round(next.damage)} · 冷却 ${next.cooldown.toFixed(2)}s · 弹数 ${next.count}`);
+    }
+    return parts.length ? `<div class="up-preview">${esc(parts.join(' · '))}</div>` : '';
+  }
+
+  renderChoices(choices, onPick, rerolls, onReroll, boonMode = false, meta = null, aiPick = -1, engine = null) {
     const auto = aiPick >= 0;
     $('levelup-tag').textContent = auto ? '✦ AI 自动选择' : meta ? meta.tag : boonMode ? 'STAR BOON' : 'LV UP';
     $('levelup-title').textContent = meta ? meta.title : boonMode ? '星环祝福' : '共鸣升阶';
@@ -198,6 +217,7 @@ export class UI {
             ${i === aiPick ? '<span class="tag ai-pick-tag">✦ AI 选择</span>' : ''}
           </div>
           <div class="up-desc">${esc(c.desc)}</div>
+          ${!meta && !boonMode ? this._weaponPreview(engine, c) : ''}
           <div class="card-meta">${lvl}${!meta && c.type === 'weapon' ? ` / 上限 ${c.maxLevel}` : ''} · ${auto ? (i === aiPick ? '即将自动选择' : '可手动抢选') : `按 ${i + 1} 选择`}</div>
         </div>
       </button>`;
@@ -296,11 +316,15 @@ export class UI {
     $('ult-ico').textContent = ultDef?.icon || '✦';
     $('ult-label').textContent = ready ? '释放' : (ultDef?.name?.slice(0, 2) || '星能');
 
-    // 契约进度
-    const cKey = engine.contracts.map(c => `${c.def.id}:${c.progress}:${c.done}`).join('|');
+    // 星环悬赏 + 契约进度
+    const cKey = `${engine.bountyIndex}:${engine.bountyProgress}|` + engine.contracts.map(c => `${c.def.id}:${c.progress}:${c.done}`).join('|');
     if (cKey !== this._lastContractKey) {
       this._lastContractKey = cKey;
-      $('hud-contracts').innerHTML = engine.contracts.map(c =>
+      const b = BOUNTIES[engine.bountyIndex];
+      const bountyHtml = b
+        ? `<span class="bounty-chip">❖ 悬赏 ${engine.bountiesDone + 1}/${BOUNTIES.length} · ${b.icon} ${esc(b.name)} ${engine.bountyProgress}/${b.goal}</span>`
+        : `<span class="bounty-chip done">❖ 悬赏圆满 · ${BOUNTIES.length}/${BOUNTIES.length}</span>`;
+      $('hud-contracts').innerHTML = bountyHtml + engine.contracts.map(c =>
         `<span class="contract-chip ${c.done ? 'done' : ''}">${c.done ? '✓' : c.def.icon} ${esc(c.def.name)} ${c.progress}/${c.def.goal}</span>`).join('');
     }
     const now = performance.now();
@@ -380,6 +404,7 @@ export class UI {
       ['平均 DPS', sum.dps || 0],
       ['最高连击', sum.maxCombo],
       ['完成契约', `${sum.contractsDone || 0}/${sum.contractsTotal || 3}`],
+      ['星环悬赏', `${sum.bountiesDone || 0}/${sum.bountiesTotal || BOUNTIES.length}`],
       ['星潮波次', sum.waveIndex || 0],
     ].map(([k, v]) => `<div class="res-cell"><span>${k}</span><b>${v}</b></div>`).join('');
     const notes = [];

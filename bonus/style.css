@@ -71,6 +71,13 @@ body { user-select: none; }
 .chip-assist { color: var(--gold); border-color: rgba(255,209,102,.5); background: rgba(255,209,102,.08); }
 .chip-soul { color: var(--cyan); border-color: rgba(124,231,255,.35); }
 .chip-combo { color: var(--mint); border-color: rgba(142,245,194,.35); }
+.chip-trial { color: var(--gold); border-color: rgba(255,209,102,.45); background: rgba(255,209,102,.07); }
+.chip-trial.done { color: var(--mint); border-color: rgba(142,245,194,.5); background: rgba(142,245,194,.08); }
+.result-rank { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 800; letter-spacing: .12em;
+  padding: 3px 14px; border-radius: 4px; color: var(--gold); border: 1px solid rgba(255,209,102,.55);
+  background: rgba(255,209,102,.1); }
+.result-rank.rank-S { color: #fff0b3; border-color: #ffd166; box-shadow: 0 0 18px rgba(255,209,102,.35); }
+.result-rank.rank-A { color: var(--mint); border-color: rgba(142,245,194,.55); background: rgba(142,245,194,.1); }
 
 .arena-shell { position: relative; border: 2px solid var(--line); background: #05060c; line-height: 0;
   box-shadow: 0 0 24px rgba(120,180,255,.08); touch-action: none; }

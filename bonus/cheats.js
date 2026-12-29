@@ -160,6 +160,8 @@ export class ObserverProtocol {
         // 旧存档的 0.04×/0.06× 过慢档迁移到流畅区间，避免慢放时观感卡顿
         if (typeof raw.cfg.replayScale === 'number' && raw.cfg.replayScale < 0.12) raw.cfg.replayScale = 0.22;
         if (typeof raw.cfg.replayDur === 'number' && raw.cfg.replayDur > 3.2) raw.cfg.replayDur = 2.4;
+        // 慢动作默认关闭，只有玩家在面板里手动点开才会启用
+        raw.cfg.autoReplay = false;
         Object.assign(this.flags, raw.cfg);
       }
       return raw?.name || null;

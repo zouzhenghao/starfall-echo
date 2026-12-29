@@ -11,6 +11,8 @@ export class Renderer {
     this.stars = [];
     this.fpsAvg = 60;
     this.lowMode = settings.lowperf === 'on';
+    this._cacheKey = ''; this._vignetteKey = '';
+    this._nebGrad = null; this._vignette = null;
     this.resize();
     this._initStars();
   }
@@ -25,6 +27,7 @@ export class Renderer {
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this._cacheKey = ''; this._vignetteKey = '';
   }
   _initStars() {
     this.stars = [];
@@ -93,11 +96,15 @@ export class Renderer {
       ctx.fillStyle = 'rgba(10,6,26,0.22)';
       ctx.fillRect(0, 0, w, h);
     }
-    // 暗角 + 低血量脉冲
-    const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, Math.max(w, h) * 0.75);
-    grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, 'rgba(0,0,0,0.46)');
-    ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+    // 暗角 + 低血量脉冲（渐变按视口缓存，省电模式跳过装饰性暗角填充）
+    const vk = `${w}|${h}`;
+    if (this._vignetteKey !== vk) {
+      const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, Math.max(w, h) * 0.75);
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.46)');
+      this._vignette = grad; this._vignetteKey = vk;
+    }
+    if (!this.lowMode) { ctx.fillStyle = this._vignette; ctx.fillRect(0, 0, w, h); }
     if (p.hp / p.maxHp < 0.32) {
       const pulse = (Math.sin(engine.time * 6) + 1) * 0.09;
       ctx.fillStyle = `rgba(255,60,100,${pulse.toFixed(3)})`;
@@ -106,23 +113,33 @@ export class Renderer {
   }
 
   _drawBackground(ctx, w, h, ox, oy, biome, time) {
-    // 星云团
+    // 星云团：按星域配色与视口缓存渐变，逐帧仅平移中心，避免每帧分配渐变对象
     const gx = (w * 0.5 + Math.sin(time * 0.05) * 40);
     const gy = (h * 0.35 + Math.cos(time * 0.04) * 30);
-    const neb = ctx.createRadialGradient(gx, gy, 10, gx, gy, Math.max(w, h) * 0.65);
-    neb.addColorStop(0, biome.nebula);
-    neb.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalAlpha = 0.55; ctx.fillStyle = neb; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1;
+    const ck = `${w}|${h}|${biome.nebula}`;
+    if (this._cacheKey !== ck) {
+      const neb = ctx.createRadialGradient(0, 0, 10, 0, 0, Math.max(w, h) * 0.65);
+      neb.addColorStop(0, biome.nebula);
+      neb.addColorStop(1, 'rgba(0,0,0,0)');
+      this._nebGrad = neb; this._cacheKey = ck;
+    }
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.globalAlpha = 0.55; ctx.fillStyle = this._nebGrad;
+    ctx.fillRect(-gx, -gy, w, h);
+    ctx.restore();
 
     // 视差星点
-    for (const s of this.stars) {
+    const starStep = this.lowMode ? 2 : 1;
+    for (let i = 0; i < this.stars.length; i += starStep) {
+      const s = this.stars[i];
       const sx = ((s.x * w + ox * s.s * 0.12) % w + w) % w;
       const sy = ((s.y * h + oy * s.s * 0.12) % h + h) % h;
       ctx.fillStyle = `rgba(210,235,255,${s.a})`;
       ctx.fillRect(sx, sy, s.r, s.r);
     }
     // 网格
-    const step = 72;
+    const step = this.lowMode ? 144 : 72;
     const sx = ((ox * 0.5) % step + step) % step;
     const sy = ((oy * 0.5) % step + step) % step;
     ctx.strokeStyle = biome.grid; ctx.lineWidth = 1;
@@ -592,7 +609,7 @@ export class Renderer {
   }
 
   _drawEffects(ctx, engine, view) {
-    const maxParticles = this.settings.particles === 'low' ? 80 : this.settings.particles === 'high' ? 400 : 220;
+    const maxParticles = (this.settings.particles === 'low' ? 80 : this.settings.particles === 'high' ? 400 : 220) * (this.lowMode ? 0.5 : 1);
     let particles = 0;
     ctx.save();
     for (const e of engine.effects) {

@@ -1,5 +1,5 @@
 // 回响审判 · 躲避球 2.0 —— 无剧情连续模式入口、输入、HUD 与隐藏协议
-import { VERSION, DIFFICULTIES, DIFFICULTY_MAP, HEART_MODES, ACHIEVEMENTS, SKILLS } from './data.js';
+import { VERSION, DIFFICULTIES, DIFFICULTY_MAP, HEART_MODES, ACHIEVEMENTS, SKILLS, TRIALS } from './data.js';
 import { DodgeEngine } from './engine.js';
 import { ObserverProtocol } from './cheats.js';
 import { Renderer } from './render.js';
@@ -13,8 +13,8 @@ const CODE = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRigh
 function loadSave() {
   try {
     const o = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
-    return { best: o.best || {}, bestTime: o.bestTime || {}, ach: o.ach || [], observer: !!o.observer, spectacle: !!o.spectacle, runs: o.runs || 0 };
-  } catch { return { best: {}, bestTime: {}, ach: [], observer: false, spectacle: false, runs: 0 }; }
+    return { best: o.best || {}, bestTime: o.bestTime || {}, ach: o.ach || [], observer: !!o.observer, runs: o.runs || 0 };
+  } catch { return { best: {}, bestTime: {}, ach: [], observer: false, runs: 0 }; }
 }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} }
 
@@ -30,6 +30,8 @@ let renderer = new Renderer($('#arena-canvas'));
 const keys = new Set();
 let touchVec = { x: 0, y: 0, active: false, jump: false };
 let codePos = 0, titleTaps = 0, lastTap = 0, hitStreak = 0, toastTimer = 0;
+// 观赏/极限模式只在本会话显式点击后激活，刷新页面不会自动替玩家接管操作
+let spectacleArmed = false;
 let soundOn = true;
 
 let audioCtx = null;
@@ -92,7 +94,7 @@ function startRun({ diff = null, seed = null } = {}) {
   observer = new ObserverProtocol();
   observer.unlocked = save.observer;
   const custom = observer.loadCustom();
-  if (!custom && save.spectacle) observer.applyPreset('spectacle');
+  if (!custom && spectacleArmed) observer.applyPreset('spectacle');
   difficulty = diff || difficulty;
   const challenge = (observer.flags.choke || observer.flags.dropRate < 1) ? {
     dropRate: observer.flags.dropRate,
@@ -146,7 +148,7 @@ function refreshObserverPanel() {
   $$('.obs-preset').forEach(b => b.classList.remove('active'));
   $$('.obs-custom').forEach(b => b.classList.remove('active'));
   $('#btn-obs-spectacle').classList.toggle('on',
-    observer.flags.autoPilot && observer.flags.pathViz && observer.flags.autoReplay && !observer.flags.god);
+    observer.flags.autoPilot && observer.flags.pathViz && observer.flags.showDecision && !observer.flags.god);
   $('#btn-obs-limit')?.classList.toggle('on', observer.flags.choke && observer.flags.dropRate === 0);
   $('#observer-status').textContent = engine
     ? (engine.assisted ? `辅助局：${engine.assistFlags.slice(0, 4).join(' / ')}` : '协议待命')
@@ -167,6 +169,13 @@ function updateBattleUI() {
   $('#attack-name').textContent = engine.attack ? engine.attack.def.name : '准备接球';
   $('#score-tag').textContent = '分数 ' + engine.scoreNow;
   $('#combo-tag').textContent = `连击 ×${engine.comboMult.toFixed(2)}`;
+  const tr = engine.trial;
+  const trialEl = $('#trial-tag');
+  trialEl.textContent = engine.trialDone
+    ? `❖ ${tr.icon} ${tr.name} 达成`
+    : `❖ ${tr.icon} ${tr.name} ${engine.trialProgress}/${tr.goal}`;
+  trialEl.classList.toggle('done', engine.trialDone);
+  trialEl.title = `${tr.desc} · 奖励：${tr.reward.shield ? `护盾 +${tr.reward.shield} ` : ''}${tr.reward.heal ? `回血 +${tr.reward.heal} ` : ''}星尘 +${tr.reward.dust}`;
   $('#soul-tag').textContent = `${hm.icon} ${hm.name}`;
   $('#soul-tag').style.color = hm.color;
   $('#assist-tag').classList.toggle('hidden', !engine.assisted);
@@ -216,11 +225,19 @@ function consumeEvents() {
       case 'guard': beep(740, 0.07, 'triangle'); break;
       case 'pickup': beep(ev.kind === 'star' ? 1120 : 640, 0.04, 'triangle'); break;
       case 'portal': beep(420, 0.12, 'sine'); break;
-      case 'phase': toast('♛ 阶段 ' + ev.phase + ' · 弹幕加速', 1800); beep(220, 0.2, 'sawtooth'); break;
+      case 'phase': toast(`♛ 阶段 ${ev.phase} · 试炼：${ev.trial?.icon || '❖'} ${ev.trial?.name || ''}`, 2000); beep(220, 0.2, 'sawtooth'); updateBattleUI(); break;
+      case 'trial':
+        toast(`❖ 试炼达成：${ev.trial.name} · ${ev.reward.dust ? '星尘+' + ev.reward.dust : ''}${ev.reward.shield ? ' 护盾+' + ev.reward.shield : ''}${ev.reward.heal ? ' 回血+' + ev.reward.heal : ''}`, 2000);
+        beep(1040, 0.09, 'triangle'); updateBattleUI(); break;
       case 'revive': toast(`♥ 相位复活 · 剩余 ${ev.left} 次`, 1800); beep(880, 0.12, 'triangle'); break;
       case 'defeat': finishRun(); break;
     }
   }
+}
+
+function battleRank(sec, hits, trials) {
+  const pts = Math.min(60, sec / 3) + Math.max(0, 40 - hits * 9) + Math.min(20, trials * 5);
+  return pts >= 85 ? 'S' : pts >= 65 ? 'A' : pts >= 42 ? 'B' : 'C';
 }
 
 function finishRun() {
@@ -238,8 +255,13 @@ function finishRun() {
     if (difficulty === 'singularity' && sec >= 60) grantAch('aiOnly60');
     if (engine.seenHearts.size >= 3) grantAch('hearts3');
     if (s.stars >= 50) grantAch('pickup50');
+    if (s.trials >= 3) grantAch('trial3');
     persist();
   }
+  const rank = battleRank(sec, s.hits, s.trials);
+  const rankEl = $('#result-rank');
+  rankEl.textContent = `评级 ${rank} · ${({ S: '完美回响', A: '坚守不坠', B: '星尘行者', C: '残响未绝' })[rank]}`;
+  rankEl.className = `result-rank rank-${rank}`;
   $('#result-icon').textContent = '✕';
   $('#result-title').textContent = '心形碎裂';
   $('#result-sub').textContent = `* 撑了 ${fmtTime(sec)}，接住了 ${s.stars} 颗星尘。下一局更远。`;
@@ -251,6 +273,7 @@ function finishRun() {
     ['冲刺 / 爆发', `${s.dashes} / ${s.bursts}`],
     ['承受命中', s.hits],
     ['星尘拾取', s.stars],
+    ['完成试炼', `${s.trials || 0} / ${TRIALS.length}`],
   ].map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join('');
   $('#result-ach').textContent = engine.assisted ? '◈ 本局启用了辅助能力，未写入成就与最高分。' : '';
   go('result');
@@ -357,7 +380,7 @@ $('#btn-result-title').addEventListener('click', () => go('title'));
 $('#btn-observer').addEventListener('click', () => toggleObserverPanel());
 $('#btn-obs-spectacle').addEventListener('click', () => {
   const msg = observer.applyPreset('spectacle');
-  save.spectacle = true; persist();
+  spectacleArmed = true;
   const already = engine && engine.diff.id === 'singularity';
   if (!already) setDifficulty('singularity');
   observer.syncEngine(engine, 0);
@@ -367,7 +390,7 @@ $('#btn-obs-spectacle').addEventListener('click', () => {
 });
 $('#btn-obs-limit').addEventListener('click', () => {
   const msg = observer.applyCustomMode('limit');
-  save.spectacle = true; persist();
+  spectacleArmed = true;
   const already = engine && engine.diff.id === 'singularity';
   if (!already) setDifficulty('singularity');
   observer.syncEngine(engine, 0);
@@ -377,7 +400,7 @@ $('#btn-obs-limit').addEventListener('click', () => {
 });
 $('#btn-observer-close').addEventListener('click', () => toggleObserverPanel(false));
 $('#btn-observer-disable').addEventListener('click', () => {
-  observer.disable(); save.spectacle = false; persist(); refreshObserverPanel(); toast('协议已关闭');
+  observer.disable(); spectacleArmed = false; refreshObserverPanel(); toast('协议已关闭');
 });
 $$('.obs-toggle, .obs-hero').forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.obs;
@@ -385,7 +408,6 @@ $$('.obs-toggle, .obs-hero').forEach(b => b.addEventListener('click', () => {
   if (['choke', 'pathViz', 'safeViz', 'showDecision', 'autoReplay'].includes(k)) observer.setCustomFlag(k, observer.flags[k]);
   if (k === 'autoPilot' && observer.flags.autoPilot) {
     observer.flags.autoSkill = true;
-    observer.flags.autoReplay = true;
   }
   observer.syncEngine(engine, 0);
   refreshObserverPanel();
@@ -394,7 +416,7 @@ $$('.obs-toggle, .obs-hero').forEach(b => b.addEventListener('click', () => {
 $$('.obs-preset').forEach(b => b.addEventListener('click', () => {
   const msg = observer.applyPreset(b.dataset.preset);
   if (b.dataset.preset === 'reset') {
-    save.spectacle = false; persist();
+    spectacleArmed = false;
     try { localStorage.removeItem('echo_dodge_custom_v1'); } catch { /* ignore */ }
   }
   observer.syncEngine(engine, 0); refreshObserverPanel(); toast(msg);
@@ -426,7 +448,7 @@ $('#title-footer').addEventListener('pointerdown', () => { footTimer = setTimeou
 ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev =>
   $('#title-footer').addEventListener(ev, () => clearTimeout(footTimer)));
 
-let last = performance.now(), acc = 0;
+let last = performance.now(), acc = 0, lastUi = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -443,7 +465,7 @@ function frame(now) {
       acc -= 1 / 60; steps++;
     }
     renderer.render(engine, observer, dt);
-    updateBattleUI();
+    if (now - lastUi >= 60) { lastUi = now; updateBattleUI(); }
     consumeEvents();
   }
   requestAnimationFrame(frame);

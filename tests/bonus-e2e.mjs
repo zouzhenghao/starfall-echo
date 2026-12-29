@@ -256,7 +256,7 @@ try {
     return true;
   });
 
-  await check('AI 观赏模式：锁定极度困难 + 人类躲不掉瞬间慢放解说', async () => {
+  await check('AI 观赏模式：锁定极度困难 + 慢放默认关闭但可手动开启', async () => {
     await evalJS(`EchoDodge.toggleObserverPanel(true); document.getElementById('btn-obs-spectacle').click(); EchoDodge.startRun()`);
     const r = await evalJS(`(() => ({
       diff: EchoDodge.engine.diff.id,
@@ -265,9 +265,13 @@ try {
       god: EchoDodge.observer.flags.god,
     }))()`);
     assert.equal(r.diff, 'singularity');
-    assert.equal(r.autoReplay, true);
+    assert.equal(r.autoReplay, false, '观赏预设不得默认开启慢放');
     assert.equal(r.showDecision, true);
     assert.equal(r.god, false);
+    const off = await evalJS(`(() => { const o=EchoDodge.observer; o.replay.active=false; o.replay.cd=0; return o.triggerReplay('全方向无解 · 微相位穿透', '所有候选方向均会碰撞', 'AI 逐帧仿真并以极限相位穿透'); })()`);
+    assert.equal(off, false, '默认关闭时不得慢放');
+    await evalJS(`EchoDodge.toggleObserverPanel(true); document.querySelector('.obs-toggle[data-obs="autoReplay"]').click(); EchoDodge.toggleObserverPanel(false)`);
+    assert.equal(await evalJS(`EchoDodge.observer.flags.autoReplay`), true, '手动开关应可开启慢放');
     await evalJS(`(() => { const o=EchoDodge.observer; o.replay.active=false; o.replay.cd=0; o.triggerReplay('全方向无解 · 微相位穿透', '所有候选方向均会碰撞', 'AI 逐帧仿真并以极限相位穿透'); })()`);
     await sleep(120);
     const s = await evalJS(`(() => ({

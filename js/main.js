@@ -229,7 +229,7 @@ $('#btn-obs-limit').addEventListener('click', () => {
   speed = observer.flags.speed;
   if (engine) observer.syncEngine(engine, 0);
   toggleObserverPanel(false);
-  ui.toast('◎ AI 极限演算已开启 · 零补给 / 唯一突破点 / 6 轮反复演算 / 0.18× 流畅慢放', 3400);
+  ui.toast('◎ AI 极限演算已开启 · 零补给 / 唯一突破点 / 6 轮反复演算（慢放默认关闭）', 3400);
   refreshObserverPanel();
 });
 $('#btn-observer-close').addEventListener('click', () => toggleObserverPanel());
@@ -360,6 +360,7 @@ function startRun(mode = currentMode, charId = selectedChar) {
   if (!observerLive) {
     observer.flags.dropRate = 1;
     observer.flags.choke = false;
+    if (observer.unlocked) refreshObserverPanel();
   }
   const challenge = observerLive && (observer.flags.choke || observer.flags.dropRate < 1) ? {
     dropRate: observer.flags.dropRate,
@@ -522,7 +523,7 @@ function doReroll() {
 }
 function renderLevelUp(aiPick = -1) {
   const boon = engine.state === 'boon';
-  ui.renderChoices(boon ? engine.boonChoices : engine.choices, pickChoice, engine.rerolls, doReroll, boon, null, aiPick);
+  ui.renderChoices(boon ? engine.boonChoices : engine.choices, pickChoice, engine.rerolls, doReroll, boon, null, aiPick, boon ? null : engine);
   ui.showOverlay('overlay-levelup', true);
   input.setEnabled(false);
   input.reset();
@@ -764,6 +765,11 @@ function consumeEvents() {
         sound.play('dust');
         vibrate(20);
         ui.toast(`❖ 契约达成：${ev.contract.name} · ✦+${ev.reward?.dust || 0}`, 2600);
+        break;
+      case 'bounty':
+        sound.play('evolve');
+        vibrate([18, 24]);
+        ui.toast(`❖ 星环悬赏 ${ev.done}/${ev.total}：${ev.bounty.name} · ✦+${ev.reward?.dust || 0}${ev.reward?.energy ? ` · 星能+${ev.reward.energy}` : ''}`, 2800);
         break;
       case 'ultReady':
         sound.play('event');

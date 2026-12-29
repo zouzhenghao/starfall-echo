@@ -370,7 +370,7 @@ try {
     return true;
   });
 
-  await check('极度困难 AI 观赏模式与人类躲不掉瞬间慢放解说', async () => {
+  await check('极度困难 AI 观赏模式 · 慢放默认关闭但可手动开启', async () => {
     assert.equal(await evalJS(`!!document.querySelector('#diff-pills button[data-diff="singularity"]')`), true);
     await evalJS(`document.getElementById('btn-observer').click(); document.getElementById('btn-obs-spectacle').click()`);
     const r = await evalJS(`(() => ({
@@ -382,10 +382,14 @@ try {
     }))()`);
     assert.equal(r.diff, 'singularity');
     assert.equal(r.autoPilot, true);
-    assert.equal(r.autoReplay, true);
+    assert.equal(r.autoReplay, false, '观赏预设不得默认开启慢放');
     assert.equal(r.showDecision, true);
     assert.equal(r.god, false);
     await evalJS(`Starfall.startRun('main', 'ranger')`);
+    const off = await evalJS(`(() => { const o=Starfall.observer; o.replay.active=false; o.replay.cd=0; return o.triggerReplay('全方向必中 · 微相位', '所有候选方向均会碰撞', 'AI 逐帧仿真并触发极限相位穿透'); })()`);
+    assert.equal(off, false, '默认关闭时不得慢放');
+    await evalJS(`document.querySelector('.obs-toggle[data-obs="autoReplay"]').click()`);
+    assert.equal(await evalJS(`Starfall.observer.flags.autoReplay`), true, '手动开关应可开启慢放');
     await evalJS(`(() => { const o=Starfall.observer; o.replay.active=false; o.replay.cd=0; o.triggerReplay('全方向必中 · 微相位', '所有候选方向均会碰撞', 'AI 逐帧仿真并触发极限相位穿透'); })()`);
     await sleep(160);
     const s = await evalJS(`(() => ({
@@ -457,7 +461,7 @@ try {
     assert.equal(r.dropRate, 1, '正常局掉率必须为 100%');
     assert.equal(r.choke, false, '正常局不得继承唯一突破点');
     assert.equal(r.xpDrops, 10, '10 次击杀必须产出 10 颗经验晶体');
-    assert.equal(r.otherDrops, 0);
+    assert.ok(r.otherDrops <= 10, '正常局星尘按概率掉落，不得异常刷屏');
     await evalJS(`localStorage.removeItem('starfall_custom_mode_v1'); Starfall.observer.applyPreset('reset')`);
     return true;
   });

@@ -58,8 +58,8 @@ export const OBSERVER_PRESETS = {
   farming:     { name: '爽快刷尘', desc: '自动游玩 + 20× 伤害 + 4× 攻速 + 4× 速度' },
   stress:      { name: '极限压测', desc: '主动 AI + 8× 速度 + 调试信息' },
   cinematic:   { name: '电影镜头', desc: '敌人减速 + 丝滑 AI + 无敌' },
-  spectacle:   { name: 'AI 观赏', desc: '纯 AI 极限走位 + 轨迹预测 + 危险热区 + 中文解说 + 人类躲不掉瞬间自动慢放回放' },
-  limit:       { name: 'AI 极限演算', desc: '零补给 + 唯一突破点 + 4 轮反复演算 + 0.06× 超慢动作讲解' },
+  spectacle:   { name: 'AI 观赏', desc: '纯 AI 极限走位 + 轨迹预测 + 危险热区 + 中文解说（慢放默认关闭，可手动开启）' },
+  limit:       { name: 'AI 极限演算', desc: '零补给 + 唯一突破点 + 6 轮反复演算（慢放默认关闭，可手动开启）' },
   reset:       { name: '全部关闭', desc: '关闭全部辅助能力' },
 };
 
@@ -69,7 +69,7 @@ export const FLAG_LABELS = {
   telemetry: '调试信息', magnet: '自动拾取', critForce: '必暴击',
   timeFreeze: '敌人减速', shieldLoop: '无限护盾', microPhase: '极限闪避辅助',
   pathViz: '轨迹预测', dangerViz: '危险热区', showDecision: '决策解说',
-  slowMo: '观赏慢放', autoRevive: '相位复活', perfectGuard: '自动格挡', autoReplay: '极限慢放回放',
+  slowMo: '观赏慢放', autoRevive: '相位复活', perfectGuard: '自动格挡', autoReplay: '慢动作讲解（可选）',
   limitMode: 'AI 极限演算', chokeMode: '唯一突破点',
 };
 
@@ -77,16 +77,16 @@ export const FLAG_LABELS = {
 export const CUSTOM_MODES = {
   bridge: { name: '零补给 · 独木桥', desc: '掉率 4% · 44px 唯一缺口 · 4 轮演算',
     cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
-      pathViz: true, dangerViz: true, showDecision: true, autoReplay: true } },
-  limit: { name: 'AI 极限演算', desc: '掉率 0% · 36px 窄缺口 · 6 轮演算 · 0.18× 慢放',
+      pathViz: true, dangerViz: true, showDecision: true, autoReplay: false } },
+  limit: { name: 'AI 极限演算', desc: '掉率 0% · 36px 窄缺口 · 6 轮演算（慢放可选）',
     cfg: { dropRate: 0, choke: true, chokeGap: 36, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
-      pathViz: true, dangerViz: true, showDecision: true, autoReplay: true } },
-  pure: { name: '纯享 · 无轨迹', desc: '唯一突破点 + 流畅慢放，但不显示轨迹与热区',
+      pathViz: true, dangerViz: true, showDecision: true, autoReplay: false } },
+  pure: { name: '纯享 · 无轨迹', desc: '唯一突破点，不显示轨迹与热区，慢放可选',
     cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
-      pathViz: false, dangerViz: false, showDecision: true, autoReplay: true } },
-  speedrun: { name: '极速演算', desc: '4× 战斗倍速 + 0.18× 慢放，看高速下 AI 如何穿点',
+      pathViz: false, dangerViz: false, showDecision: true, autoReplay: false } },
+  speedrun: { name: '极速演算', desc: '4× 战斗倍速，看高速下 AI 如何穿点',
     cfg: { dropRate: 0.04, choke: true, chokeGap: 44, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
-      speed: 4, pathViz: true, dangerViz: true, showDecision: true, autoReplay: true } },
+      speed: 4, pathViz: true, dangerViz: true, showDecision: true, autoReplay: false } },
 };
 
 export class ObserverProtocol {
@@ -241,9 +241,9 @@ export class ObserverProtocol {
       stress: { god: false, autoPilot: true, telemetry: true, dmgMult: 1, fireRate: 1, speed: 8, smoothness: 1, aiProfile: 'aggressive' },
       cinematic: { god: true, autoPilot: true, timeFreeze: true, smoothness: 4, aiProfile: 'balanced', speed: 1 },
       spectacle: { autoPilot: true, autoUlt: true, pathViz: true, dangerViz: true, showDecision: true,
-        autoReplay: true, telemetry: true, smoothness: 3, aiProfile: 'cautious', speed: 1 },
+        autoReplay: false, telemetry: true, smoothness: 3, aiProfile: 'cautious', speed: 1 },
       limit: { autoPilot: true, autoUlt: true, pathViz: true, dangerViz: true, showDecision: true,
-        autoReplay: true, telemetry: true, smoothness: 3, aiProfile: 'cautious', speed: 1,
+        autoReplay: false, telemetry: true, smoothness: 3, aiProfile: 'cautious', speed: 1,
         dropRate: 0, choke: true, chokeGap: 36, computePasses: 6, replayScale: 0.18, replayDur: 3.2 },
       reset: {},
     }[name];
@@ -282,6 +282,8 @@ export class ObserverProtocol {
         // 旧存档的 0.04×/0.06× 过慢档迁移到流畅区间，避免慢放时观感卡顿
         if (typeof raw.cfg.replayScale === 'number' && raw.cfg.replayScale < 0.12) raw.cfg.replayScale = 0.22;
         if (typeof raw.cfg.replayDur === 'number' && raw.cfg.replayDur > 3.2) raw.cfg.replayDur = 2.4;
+        // 慢动作默认关闭，只有玩家在面板里手动点开才会启用
+        raw.cfg.autoReplay = false;
         Object.assign(this.flags, raw.cfg);
       }
       return raw?.name || null;
@@ -292,8 +294,7 @@ export class ObserverProtocol {
   setAutoPilot(on) {
     this.setFlag('autoPilot', !!on);
     this.setFlag('autoUlt', !!on);
-    if (on) this.setFlag('autoReplay', true);
-    return on ? '自动游玩已开启（含自动选卡、自动大招与极难慢放讲解）' : '自动游玩已关闭';
+    return on ? '自动游玩已开启（含自动选卡与自动大招，慢放默认关闭）' : '自动游玩已关闭';
   }
 
   // 人类不可达闸门：普通难度的常规闪避人类也能做到，只有极难/极限窄缺口/零补给/物理无解才慢放

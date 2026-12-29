@@ -389,7 +389,18 @@ export const EVENT_CHOICES = [
   },
 ];
 
-export const VERSION = '1.9.1';
+// 局内「星环悬赏」：按推进顺序解锁的固定目标链，确保任何构筑都有清晰的下一步与里程碑奖励。
+// 指标只取必然随时间推进的存活/击杀/等级/星王数，不会因构筑不匹配而卡住进度。
+export const BOUNTIES = [
+  { id: 'b60', name: '初入星环', icon: '☼', desc: '存活 60 秒', track: 'time', goal: 60, reward: { dust: 25, energy: 20 } },
+  { id: 'b80', name: '首次清剿', icon: '☠', desc: '累计击杀 80 名异体', track: 'kills', goal: 80, reward: { dust: 40, heal: 12 } },
+  { id: 'bboss1', name: '守望终结', icon: '◉', desc: '击败首位星王', track: 'bosses', goal: 1, reward: { dust: 70, energy: 45, reroll: 1 } },
+  { id: 'blv15', name: '深空共识', icon: '✧', desc: '达到 15 级', track: 'level', goal: 15, reward: { dust: 75, heal: 20 } },
+  { id: 'b360', name: '六分钟星援', icon: '☾', desc: '存活 6 分钟', track: 'time', goal: 360, reward: { dust: 110, energy: 70 } },
+  { id: 'bboss4', name: '终焉制裁', icon: '♛', desc: '击败全部 4 位星王', track: 'bosses', goal: 4, reward: { dust: 180, heal: 35, reroll: 1 } },
+];
+
+export const VERSION = '2.0.0';
 
 // 星环商船：每 150 秒空投信标，拾取后以本局星尘交易
 export const SHIP_OFFERS = [

@@ -650,6 +650,17 @@ b { font-weight: 700; }
   white-space: nowrap;
 }
 .contract-chip.done { border-color: rgba(110, 231, 168, .55); color: var(--lime); }
+.bounty-chip {
+  font-size: 10.5px; font-weight: 800; padding: 5px 9px; border-radius: 8px;
+  background: rgba(44, 30, 12, .84); border: 1px solid rgba(255, 203, 107, .52); color: var(--amber);
+  white-space: nowrap; box-shadow: 0 0 12px rgba(255, 203, 107, .14);
+}
+.bounty-chip.done { border-color: rgba(110, 231, 168, .55); color: var(--lime); background: rgba(12, 38, 30, .8); box-shadow: none; }
+.up-preview {
+  font-size: 11px; font-weight: 700; color: var(--amber); margin-top: 5px; line-height: 1.45;
+  background: rgba(255, 203, 107, .08); border-left: 2px solid rgba(255, 203, 107, .45);
+  padding: 3px 7px; border-radius: 0 6px 6px 0;
+}
 .tutorial-modal { text-align: left; }
 .tutorial-modal .result-badge, .tutorial-modal h2, .tutorial-modal .modal-sub { text-align: center; }
 .tutorial-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }

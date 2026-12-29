@@ -1,5 +1,5 @@
 // 回响审判 · 躲避球 2.0 —— 无剧情连续弹幕躲避数据表
-export const VERSION = '2.4.0';
+export const VERSION = '2.5.0';
 export const ARENA = { w: 360, h: 216 };
 export const SOUL_BASE = { speed: 132, radius: 5.2, hitRadius: 2.9, gravity: 560, jump: 255 };
 
@@ -30,7 +30,7 @@ export const DIFFICULTIES = [
   },
   {
     id: 'singularity', name: '极度困难', en: 'AI ONLY', icon: '◉', aiOnly: true,
-    desc: '只有 AI 才能完成 · 弹幕近乎无解 · 开启「AI 观赏模式」看它慢动作穿过死局',
+    desc: '只有 AI 才能完成 · 弹幕近乎无解 · 开启「AI 观赏模式」看它穿过死局（慢放可选）',
     bulletSpeed: 1.88, density: 2.0, hitbox: 1.05, hp: 5, kr: 2.0,
     ramp: 2.2, skillCd: 1.35, scoreMult: 4.2, hint: false, mindRead: true, telegraph: 0.56,
   },
@@ -61,6 +61,14 @@ export const PICKUPS = {
   energy: { name: '充能', color: '#8ef5c2', icon: '⚡', life: 7 },
 };
 
+// 阶段试炼：每 45 秒进入新阶段时轮换一项可达成目标，给连续躲避明确节奏与即时奖励
+export const TRIALS = [
+  { id: 'flawless', name: '静心试炼', icon: '⛨', desc: '阶段内连续 20 秒不受伤', goal: 20, reward: { shield: 1, dust: 3 } },
+  { id: 'collector', name: '拾星试炼', icon: '✦', desc: '阶段内拾取 4 颗星尘', goal: 4, reward: { heal: 1, dust: 3 } },
+  { id: 'skill', name: '共鸣试炼', icon: '✧', desc: '阶段内使用 1 次技能或格挡', goal: 1, reward: { shield: 1, dust: 2 } },
+  { id: 'endurance', name: '坚守试炼', icon: '♛', desc: '阶段内存活 40 秒', goal: 40, reward: { heal: 1, dust: 4 } },
+];
+
 export const ACHIEVEMENTS = [
   { id: 'survive60',  name: '一分钟的心', desc: '单局存活 60 秒', icon: '✦' },
   { id: 'survive180', name: '三分钟不碎', desc: '单局存活 180 秒', icon: '♛' },
@@ -73,16 +81,17 @@ export const ACHIEVEMENTS = [
   { id: 'pickup50',   name: '星尘收集者', desc: '单局拾取 50 个星尘', icon: '✦' },
   { id: 'observer',   name: '协议解锁',   desc: '找到隐藏的观测者协议', icon: '◉' },
   { id: 'aiOnly60',   name: 'AI 专属幸存', desc: '极度困难难度存活 60 秒', icon: '◉' },
+  { id: 'trial3',     name: '试炼通行证', desc: '单局完成 3 次阶段试炼', icon: '❖' },
 ];
 
 export const OBSERVER_PRESETS = {
   sightseeing: { name: '轻松观光', desc: '自动躲避 + 无敌 + 慢速 + 自动技能', flags: { autoPilot: true, god: true, autoSkill: true, slowTime: 0.45 } },
   practice:    { name: '背板练习', desc: '自动躲避 + 预测轨迹 + 安全热区 + 判定缩小', flags: { autoPilot: true, pathViz: true, safeViz: true, smallHit: true, autoSkill: true } },
   stress:      { name: '极限压测', desc: '自动躲避 + 2× 弹速 + 遥测', flags: { autoPilot: true, timeScale: 2, pathViz: true, telemetry: true, autoSkill: true } },
-  spectacle:   { name: 'AI 观赏', desc: '纯 AI 极限走位 + 轨迹/热区 + 中文解说 + 人类躲不掉瞬间慢放回放，不开无敌',
-    flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: true, autoSkill: true } },
-  limit:       { name: 'AI 极限演算', desc: '零补给 + 唯一突破点 + 6 轮反复演算 + 0.18× 流畅慢放讲解',
-    flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: true, autoSkill: true, autoRevive: true,
+  spectacle:   { name: 'AI 观赏', desc: '纯 AI 极限走位 + 轨迹/热区 + 中文解说，不开无敌（慢放默认关闭，可手动开启）',
+    flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: false, autoSkill: true } },
+  limit:       { name: 'AI 极限演算', desc: '零补给 + 唯一突破点 + 6 轮反复演算（慢放默认关闭，可手动开启）',
+    flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: false, autoSkill: true, autoRevive: true,
       dropRate: 0, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.18, replayDur: 3.2 } },
   reset:       { name: '全部关闭', desc: '关闭所有辅助能力', flags: {} },
 };
@@ -91,14 +100,14 @@ export const OBSERVER_PRESETS = {
 export const CUSTOM_MODES = {
   bridge: { name: '零补给 · 独木桥', desc: '掉率 4% · 34px 唯一缺口 · 4 轮演算',
     cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
-      pathViz: true, safeViz: true, showDecision: true, autoReplay: true, autoSkill: true } },
-  limit: { name: 'AI 极限演算', desc: '掉率 0% · 34px 窄缺口 · 6 轮演算 · 0.18× 流畅慢放',
+      pathViz: true, safeViz: true, showDecision: true, autoReplay: false, autoSkill: true } },
+  limit: { name: 'AI 极限演算', desc: '掉率 0% · 34px 窄缺口 · 6 轮演算（慢放可选）',
     cfg: { dropRate: 0, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
-      pathViz: true, safeViz: true, showDecision: true, autoReplay: true, autoSkill: true, autoRevive: true } },
-  pure: { name: '纯享 · 无轨迹', desc: '唯一突破点 + 流畅慢放，但不显示轨迹与热区',
+      pathViz: true, safeViz: true, showDecision: true, autoReplay: false, autoSkill: true, autoRevive: true } },
+  pure: { name: '纯享 · 无轨迹', desc: '唯一突破点，不显示轨迹与热区，慢放可选',
     cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
-      pathViz: false, safeViz: false, showDecision: true, autoReplay: true, autoSkill: true } },
-  speedrun: { name: '极速演算', desc: '2× 弹速 + 0.18× 慢放，看高速下 AI 如何穿点',
+      pathViz: false, safeViz: false, showDecision: true, autoReplay: false, autoSkill: true } },
+  speedrun: { name: '极速演算', desc: '2× 弹速，看高速下 AI 如何穿点',
     cfg: { dropRate: 0.04, choke: true, chokeGap: 34, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
-      timeScale: 2, pathViz: true, safeViz: true, showDecision: true, autoReplay: true, autoSkill: true } },
+      timeScale: 2, pathViz: true, safeViz: true, showDecision: true, autoReplay: false, autoSkill: true } },
 };

@@ -177,14 +177,16 @@ test('相同种子与输入完全确定性', () => {
   assert.deepEqual(run(), run());
 });
 
-test('极限慢放回放与 AI 通过机制解说', () => {
+test('慢放默认关闭，手动开启后可回放并解说 AI 通过机制', () => {
   const obs = new ObserverProtocol();
   const e = new DodgeEngine({ difficulty: 'singularity', seed: 42, observer: obs });
   obs.syncEngine(e, 0);
   assert.ok(obs.applyPreset('spectacle').includes('AI 观赏'));
-  assert.equal(obs.flags.autoReplay, true);
+  assert.equal(obs.flags.autoReplay, false, '观赏预设不得默认开启慢放');
+  assert.equal(obs.triggerReplay('测试瞬间', '人类躲不掉', 'AI 用轨迹仿真与微相位通过'), false, '未手动开启时不得慢放');
   assert.equal(obs.flags.showDecision, true);
   assert.equal(obs.flags.god, false);
+  obs.setFlag('autoReplay', true);
   const ok = obs.triggerReplay('测试瞬间', '人类躲不掉', 'AI 用轨迹仿真与微相位通过');
   assert.equal(ok, true);
   assert.equal(obs.replay.active, true);
@@ -196,7 +198,7 @@ test('极限慢放回放与 AI 通过机制解说', () => {
   assert.equal(obs.replayTimeScale, 1);
 });
 
-test('自定义模式：唯一突破点 / 零补给 / 多轮反复演算 / 超慢放', () => {
+test('自定义模式：唯一突破点 / 零补给 / 多轮反复演算 / 慢放可选', () => {
   const obs = new ObserverProtocol();
   const msg = obs.applyCustomMode('limit');
   assert.ok(msg.includes('AI 极限演算'));
@@ -205,6 +207,7 @@ test('自定义模式：唯一突破点 / 零补给 / 多轮反复演算 / 超�
   assert.equal(obs.flags.computePasses, 6);
   assert.equal(obs.flags.replayScale, 0.18);
   assert.equal(obs.flags.replayDur, 3.2);
+  assert.equal(obs.flags.autoReplay, false, '极限模式慢放必须默认关闭');
   const e = new DodgeEngine({ difficulty: 'singularity', seed: 7, observer: obs,
     challenge: { dropRate: 0, choke: true, chokeGap: 34, chokePeriod: 15, chokeSpeed: 100, gapSpeed: 62 } });
   obs.syncEngine(e, 0);
@@ -222,7 +225,9 @@ test('自定义模式：唯一突破点 / 零补给 / 多轮反复演算 / 超�
   assert.ok(obs.compute.passes >= 6, 'AI 应执行 6 轮反复演算');
   assert.ok(obs.compute.iterations > 100, 'AI 应累计多轮轨迹计算');
   assert.ok(sawTarget, 'AI 应预测唯一突破点坐标');
-  obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过');
+  assert.equal(obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过'), false, '未手动开启时不得慢放');
+  obs.setFlag('autoReplay', true);
+  assert.equal(obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过'), true, '手动开启后可慢放');
   assert.equal(obs.replayTimeScale, 0.18, '极限模式慢放应为 0.18× 流畅区间');
   assert.equal(obs.replay.dur, 3.2);
 });
@@ -241,9 +246,11 @@ test('相位复活在弹幕遍历中途触发不应崩溃', () => {
   assert.equal(e.state, 'playing');
 });
 
-test('慢放精准触发：普通难度不误报，极难局不漏报', () => {
+test('v2.5：慢放默认关闭，手动开启后精准触发（普通不误报、极难不漏报）', () => {
   const obs = new ObserverProtocol();
   obs.applyPreset('spectacle');
+  assert.equal(obs.flags.autoReplay, false, '慢动作必须默认关闭');
+  obs.setFlag('autoReplay', true);
   const normal = new DodgeEngine({ difficulty: 'normal', seed: 3, observer: obs });
   obs.syncEngine(normal, 0);
   assert.equal(obs.humanGate(normal).ok, false, '标准难度不应宣称人类躲不掉');
@@ -294,6 +301,35 @@ test('v2.4：极度困难压力阶与观测者等级同步升级（非必死）'
   }
   assert.ok(obs.compute.passes >= 7, '观测者等级应提高演算轮数');
   assert.ok(obs.decisionText().includes('观测者 Lv.'), '决策栏应显示观测者等级');
+});
+
+test('v2.5：阶段试炼轮换、达成即时奖励，且零补给挑战不回血不给护盾', () => {
+  const e = new DodgeEngine({ difficulty: 'normal', seed: 915 });
+  assert.equal(e.trial.id, 'flawless');
+  e.stageStreak = 20;
+  e._updateTrial(1 / 60);
+  assert.equal(e.trialDone, true);
+  assert.equal(e.stats.trials, 1);
+  assert.equal(e.player.guardCharges, 1);
+  assert.ok(e.scoreNow > 0);
+
+  e._startTrial(2);
+  assert.equal(e.trial.id, 'collector');
+  assert.equal(e.trialDone, false);
+  e.stageStars = 4;
+  e._updateTrial(1 / 60);
+  assert.equal(e.trialDone, true);
+  assert.equal(e.stats.trials, 2);
+
+  const s = new DodgeEngine({ difficulty: 'normal', seed: 916, challenge: { dropRate: 0 } });
+  s.player.hp = 4;
+  s._startTrial(2);
+  s.stageStars = 4;
+  s._updateTrial(1 / 60);
+  assert.equal(s.stats.trials, 1);
+  assert.equal(s.player.hp, 4, '零补给试炼不得回血');
+  assert.equal(s.player.guardCharges, 0, '零补给试炼不得给护盾');
+  assert.ok(s.stats.trialStars > 0, '零补给试炼仍给分数星尘');
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

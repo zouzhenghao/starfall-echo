@@ -1,7 +1,7 @@
 // 回响审判 · 躲避球 2.0 —— 无剧情连续弹幕躲避引擎
 // 心形运动与弹幕推进均为纯函数，供自动躲避 AI 逐帧共用。
 import { RNG } from '../js/rng.js';
-import { ARENA, SOUL_BASE, DIFFICULTY_MAP, SKILLS, PICKUPS, CHALLENGE_MODES } from './data.js';
+import { ARENA, SOUL_BASE, DIFFICULTY_MAP, SKILLS, PICKUPS, TRIALS, CHALLENGE_MODES } from './data.js';
 import { ATTACKS, ATTACK_MAP, PRIMITIVES, spawnBall, spawnHazard, spawnPickup,
   hazardHit, blockadeStateAt, composeAttack, makeAttackState, runAttackState } from './patterns.js';
 
@@ -135,7 +135,14 @@ export class DodgeEngine {
       hits: 0, exposures: 0, perfectTime: 0, maxCombo: 0, dashes: 0, bursts: 0,
       guards: 0, stars: 0, pickups: 0, cleared: 0, portals: 0,
       blockades: 0, blockadePassed: 0, blockadeHits: 0,
+      trials: 0, trialStars: 0,
     };
+    this.trialIndex = 0;
+    this.trialDone = false;
+    this.stageTime = 0;
+    this.stageStars = 0;
+    this.stageSkills = 0;
+    this.stageStreak = 0;
     this.player = {
       x: W / 2, y: H / 2, vx: 0, vy: 0,
       radius: SOUL_BASE.radius, hitRadius: SOUL_BASE.hitRadius * d.hitbox,
@@ -167,8 +174,18 @@ export class DodgeEngine {
   }
   get combo() { return Math.min(5, this.stats.maxCombo); }
   get comboMult() { return 1 + this.combo * 0.25; }
+  get trial() { return TRIALS[this.trialIndex % TRIALS.length]; }
+  get trialProgress() {
+    const t = this.trial;
+    if (this.trialDone) return t.goal;
+    if (t.id === 'flawless') return Math.min(t.goal, this.stageStreak);
+    if (t.id === 'collector') return Math.min(t.goal, this.stageStars);
+    if (t.id === 'skill') return Math.min(t.goal, this.stageSkills);
+    return Math.min(t.goal, this.stageTime);
+  }
   get scoreNow() {
-    return Math.round((this.time * 12 + this.stats.stars * 18 + this.stats.cleared * 4) * this.diff.scoreMult * this.comboMult);
+    const bonus = this.stats.trials * 80 + this.stats.trialStars * 12;
+    return Math.round((this.time * 12 + this.stats.stars * 18 + this.stats.cleared * 4) * this.diff.scoreMult * this.comboMult + bonus * this.diff.scoreMult);
   }
 
   setHeart(mode) {
@@ -221,6 +238,7 @@ export class DodgeEngine {
     p.dashCd = SKILLS.dash.cd * this.diff.skillCd * (this.ob?.flags.dodgeBoost ? 0.5 : 1);
     p.invuln = Math.max(p.invuln, SKILLS.dash.invuln);
     this.stats.dashes++;
+    this.stageSkills++;
     this.emit('dash', { x: p.x, y: p.y });
     return true;
   }
@@ -240,6 +258,7 @@ export class DodgeEngine {
     this.bullets = keep;
     this.hazards = this.hazards.filter(h => h.kind === 'portal' || h.kind === 'gravity' || Math.hypot(h.x - p.x, h.y - p.y) > r);
     this.stats.bursts++;
+    this.stageSkills++;
     this.effects.push({ kind: 'burst', x: p.x, y: p.y, t: 0, max: 0.4, r });
     this.emit('burst', { x: p.x, y: p.y });
     return true;
@@ -252,6 +271,7 @@ export class DodgeEngine {
     p.guardWindow = 0.26;
     p.invuln = Math.max(p.invuln, 0.34);
     this.stats.guards++;
+    this.stageSkills++;
     this._pushBullets(56, 130);
     this.effects.push({ kind: 'guard', x: p.x, y: p.y, t: 0, max: 0.32 });
     this.emit('guard', {});
@@ -280,6 +300,7 @@ export class DodgeEngine {
     this.stats.hits++;
     this.stats.perfectTime = 0;
     this.stats.maxCombo = 0;
+    this.stageStreak = 0;
     this.effects.push({ kind: 'hit', x: p.x, y: p.y, t: 0, max: 0.4 });
     this.emit('hit', { hp: p.hp });
     if (p.hp <= 0 && this.ob?.flags.autoRevive && this.ob.revivesLeft > 0) {
@@ -465,7 +486,7 @@ export class DodgeEngine {
       if (d < rad) { q.x += dx / d * 110 * dt; q.y += dy / d * 110 * dt; }
       if (d < p.radius + q.r + 3) {
         this.stats.pickups++;
-        if (q.kind === 'star') this.stats.stars++;
+        if (q.kind === 'star') { this.stats.stars++; this.stageStars++; }
         else if (q.kind === 'heart') p.hp = Math.min(p.maxHp, p.hp + 1);
         else if (q.kind === 'shield') p.guardCharges = Math.min(2, p.guardCharges + 1);
         else if (q.kind === 'energy') { p.dashCd = Math.max(0, p.dashCd - 2.4); p.burstCd = Math.max(0, p.burstCd - 3.5); }
@@ -483,6 +504,33 @@ export class DodgeEngine {
     }
   }
 
+  _startTrial(phase) {
+    this.trialIndex = (phase - 1) % TRIALS.length;
+    this.trialDone = false;
+    this.stageTime = 0;
+    this.stageStars = 0;
+    this.stageSkills = 0;
+    this.stageStreak = 0;
+  }
+
+  // 阶段试炼：达成即结算并锁定本阶段进度，零补给挑战只给分数奖励而不提供回复/护盾
+  _updateTrial(dt) {
+    const p = this.player;
+    this.stageTime += dt;
+    this.stageStreak += dt;
+    if (this.trialDone) return;
+    const t = this.trial;
+    if (this.trialProgress < t.goal) return;
+    this.trialDone = true;
+    this.stats.trials++;
+    const strict = (this.challenge.dropRate ?? 1) < 1;
+    const r = strict ? { dust: t.reward.dust } : t.reward;
+    if (r.shield) p.guardCharges = Math.min(2, p.guardCharges + r.shield);
+    if (r.heal) p.hp = Math.min(p.maxHp, p.hp + r.heal);
+    if (r.dust) this.stats.trialStars += r.dust;
+    this.emit('trial', { trial: t, reward: r, count: this.stats.trials });
+  }
+
   step(dt, input = {}) {
     if (this.state !== 'playing') return;
     if (this._pendingReviveClear) {
@@ -497,7 +545,11 @@ export class DodgeEngine {
     this.stats.perfectTime += simDt;
     this.stats.maxCombo = Math.max(this.stats.maxCombo, Math.min(5, Math.floor(this.stats.perfectTime / 8)));
     const newPhase = 1 + Math.floor(this.time / 45);
-    if (newPhase !== this.phase) { this.phase = newPhase; this.emit('phase', { phase: newPhase }); }
+    if (newPhase !== this.phase) {
+      this.phase = newPhase;
+      this._startTrial(newPhase);
+      this.emit('phase', { phase: newPhase, trial: this.trial });
+    }
 
     if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - simDt);
     if (p.guardWindow > 0) p.guardWindow = Math.max(0, p.guardWindow - simDt);
@@ -533,6 +585,7 @@ export class DodgeEngine {
     this._updateBullets(simDt);
     this._updatePickups(simDt);
     this._updateEffects(simDt);
+    this._updateTrial(simDt);
     if (p.hp <= 0 && this.state === 'playing') {
       this.state = 'defeat';
       this.emit('defeat', { score: this.scoreNow, time: this.time, stats: { ...this.stats } });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GameEngine } from '../js/engine.js';
 import { RNG, dailySeed, dailyKey, hashString } from '../js/rng.js';
 import { createStore, defaultSave, migrateSave, talentBonuses, talentSpent } from '../js/storage.js';
-import { CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, TALENTS, ENEMIES, BOSSES, CONTRACTS, BOONS, BOON_MAP, SHIP_OFFERS, EVENTS, EVENT_CHOICES, SYNERGIES, DIFFICULTIES, DIFFICULTY_MAP } from '../js/data.js';
+import { CHARACTERS, WEAPONS, WEAPON_MAP, RELICS, TALENTS, ENEMIES, BOSSES, CONTRACTS, BOUNTIES, BOONS, BOON_MAP, SHIP_OFFERS, EVENTS, EVENT_CHOICES, SYNERGIES, DIFFICULTIES, DIFFICULTY_MAP } from '../js/data.js';
 import { ObserverProtocol, OBSERVER_PRESETS, AI_PROFILES, SMOOTH_LEVELS } from '../js/cheats.js';
 
 let passed = 0;
@@ -671,13 +671,14 @@ test('v1.6：相位应急护盾冷却与推开效果', () => {
   assert.ok(e.player.hp < hp);
 });
 
-test('v1.7：AI 极限演算 · 零补给 / 唯一突破点 / 多轮反复演算 / 超慢放', () => {
+test('v1.7：AI 极限演算 · 零补给 / 唯一突破点 / 多轮反复演算 / 慢放可选', () => {
   const obs = new ObserverProtocol();
   assert.ok(obs.applyCustomMode('limit').includes('AI 极限演算'));
   assert.equal(obs.flags.dropRate, 0);
   assert.equal(obs.flags.choke, true);
   assert.equal(obs.flags.computePasses, 6);
   assert.equal(obs.flags.replayScale, 0.18);
+  assert.equal(obs.flags.autoReplay, false, '极限模式慢放必须默认关闭');
   const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 404, difficulty: 'singularity',
     challenge: { dropRate: 0, choke: true, chokeGap: 36, chokePeriod: 10, chokeSpeed: 260, gapSpeed: 165 } });
   obs.syncEngine(e, 0);
@@ -697,7 +698,9 @@ test('v1.7：AI 极限演算 · 零补给 / 唯一突破点 / 多轮反复演算
   assert.ok(obs.compute.passes >= 6, 'AI 应执行 6 轮反复演算');
   assert.ok(obs.compute.iterations > 120, 'AI 应累计多轮轨迹计算');
   assert.ok(obs.compute.target, 'AI 应预测唯一突破点坐标');
-  obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过');
+  assert.equal(obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过'), false, '未手动开启时不得慢放');
+  obs.setFlag('autoReplay', true);
+  assert.equal(obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过'), true, '手动开启后应可慢放');
   assert.equal(obs.replayTimeScale, 0.18);
   assert.equal(obs.replay.dur, 3.2);
 });
@@ -716,9 +719,13 @@ test('v1.7：星域奇遇选完后重置计时器，不会反复触发卡死', (
   assert.equal(e.state, 'playing', '下一帧不应再次弹出奇遇');
 });
 
-test('v1.9：慢放精准触发（普通难度不误报，极难局不漏报）', () => {
+test('v2.0：慢放默认关闭，手动开启后精准触发（普通不误报、极难不漏报）', () => {
   const obs = new ObserverProtocol();
   obs.applyPreset('spectacle');
+  assert.equal(obs.flags.autoReplay, false, '观赏预设不得默认开启慢放');
+  obs.setAutoPilot(true);
+  assert.equal(obs.flags.autoReplay, false, '自动游玩不得强制开启慢放');
+  obs.setFlag('autoReplay', true);
   const normal = new GameEngine({ mode: 'main', charId: 'ranger', seed: 606 });
   obs.syncEngine(normal, 0);
   assert.equal(obs.humanGate(normal).ok, false, '标准难度不应宣称人类躲不掉');
@@ -786,6 +793,35 @@ test('v1.9.1：掉落上限截断优先保留经验晶体，且自定义掉率�
   assert.equal(obs._challengeArmed, true);
   obs.applyPreset('reset');
   assert.equal(obs._challengeArmed, false);
+});
+
+test('v2.0：星环悬赏按固定顺序推进、达成给奖并解锁下一目标，极限零补给不回血', () => {
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 901 });
+  assert.equal(e.bountyIndex, 0);
+  assert.equal(e.bountyProgress, 0);
+  e.time = 59.9;
+  e._updateBounties();
+  assert.equal(e.bountyIndex, 0, '未达目标不得提前完成');
+  e.time = 60;
+  e._updateBounties();
+  assert.equal(e.bountyIndex, 1, '存活 60 秒应完成首项悬赏');
+  assert.equal(e.bountiesDone, 1);
+  assert.ok(e.stats.dust >= 25);
+  assert.ok(e.energy > 0);
+  e.stats.kills = 80;
+  e._updateBounties();
+  assert.equal(e.bountyIndex, 2, '击杀目标应推进到下一项');
+  assert.equal(e.bountyProgress, 0);
+  assert.equal(e.summary().bountiesTotal, BOUNTIES.length);
+
+  const s = new GameEngine({ mode: 'main', seed: 902, challenge: { dropRate: 0 } });
+  s.player.hp = 10;
+  s.time = 60;
+  s._updateBounties();
+  assert.equal(s.bountiesDone, 1);
+  assert.equal(s.player.hp, 10, '零补给局悬赏不得回血');
+  assert.equal(s.rerolls, 0, '零补给局悬赏不得给重抽');
+  assert.ok(s.stats.dust >= 25, '零补给局仍应给星尘与星能');
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

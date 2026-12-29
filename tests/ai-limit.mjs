@@ -9,9 +9,10 @@ const MAIN_CH = { dropRate: 0, choke: true, chokeGap: 36, chokePeriod: 16, choke
 const BONUS_CH = { dropRate: 0, choke: true, chokeGap: 34, chokePeriod: 15, chokeSpeed: 100, gapSpeed: 62 };
 const SEEDS = [101, 202, 303];
 
-function runMainAI(seed, seconds = 120) {
+function runMainAI(seed, seconds = 120, enableReplay = false) {
   const obs = new MainObs();
   obs.applyCustomMode('limit');
+  if (enableReplay) obs.setFlag('autoReplay', true);
   const e = new GameEngine({ mode: 'main', charId: 'ranger', seed, difficulty: 'singularity', challenge: MAIN_CH });
   obs.syncEngine(e, 0);
   for (let i = 0; i < seconds * 60 && e.state !== 'defeat' && e.state !== 'victory'; i++) {
@@ -44,9 +45,10 @@ function runMainHuman(seed, seconds = 120) {
   }
   return e;
 }
-function runBonusAI(seed, seconds = 60) {
+function runBonusAI(seed, seconds = 60, enableReplay = false) {
   const obs = new BonusObs();
   obs.applyCustomMode('limit');
+  if (enableReplay) obs.setFlag('autoReplay', true);
   const e = new DodgeEngine({ difficulty: 'singularity', seed, observer: obs, challenge: BONUS_CH });
   obs.syncEngine(e, 0);
   for (let i = 0; i < seconds * 60 && e.state === 'playing'; i++) {
@@ -82,8 +84,10 @@ assert.equal(mAlive, 3, '主游戏 AI 极限演算应全部存活');
 assert.equal(mDrops, 0, '零补给模式不得生成道具');
 assert.ok(mBlock >= 9, 'AI 应穿过多数封锁幕');
 assert.ok(mIters > 100000, 'AI 应累计大量反复演算');
-assert.ok(mReplays >= 6, '应触发多次超慢放讲解');
+assert.equal(mReplays, 0, '慢动作默认关闭，极限演算不得自动慢放');
 assert.ok(mHuman / 3 < 45, '人类在该模式应远早于 AI 阵亡');
+const { obs: manualMain } = runMainAI(SEEDS[0], 120, true);
+assert.ok(manualMain.replay.count >= 6, '手动开启慢放后应触发多次讲解');
 
 let bTime = 0, bBlock = 0, bIters = 0, bReplays = 0, bHuman = 0;
 for (const seed of SEEDS) {
@@ -98,6 +102,8 @@ console.log(`躲避球：AI 平均 ${(bTime / 3).toFixed(1)}s · 封锁穿过 ${
 assert.ok(bTime / 3 >= 50, '躲避球 AI 极限演算平均应撑过 50 秒');
 assert.ok(bBlock >= 6, 'AI 应穿过多数封锁幕');
 assert.ok(bIters > 100000, 'AI 应累计大量反复演算');
-assert.ok(bReplays >= 6, '应触发多次超慢放讲解');
+assert.equal(bReplays, 0, '躲避球慢动作默认关闭，极限演算不得自动慢放');
 assert.ok(bHuman / 3 < 15, '人类在该模式应远早于 AI 阵亡');
+const { obs: manualBonus } = runBonusAI(SEEDS[0], 60, true);
+assert.ok(manualBonus.replay.count >= 6, '手动开启慢放后应触发多次讲解');
 console.log('✓ 全项通过');
