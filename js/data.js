@@ -400,7 +400,7 @@ export const BOUNTIES = [
   { id: 'bboss4', name: '终焉制裁', icon: '♛', desc: '击败全部 4 位星王', track: 'bosses', goal: 4, reward: { dust: 180, heal: 35, reroll: 1 } },
 ];
 
-export const VERSION = '2.0.0';
+export const VERSION = '2.1.0';
 
 // 星环商船：每 150 秒空投信标，拾取后以本局星尘交易
 export const SHIP_OFFERS = [
@@ -431,7 +431,7 @@ export const DIFFICULTIES = [
     enemyHp: 1.26, enemyDmg: 1.14, enemySpeed: 1.05, bulletSpeed: 1.1, bulletDmg: 1.12, spawn: 1.16,
     bossHp: 1.34, bossDmg: 1.16, bossRate: 1.14, xp: 1.1, dust: 1.3, elite: 1.28, dodgeCd: 0.95, score: 1.35 },
   { id: 'nightmare', name: '噩梦', icon: '♛', desc: '最高难度 · 弹幕更密但留有缝隙 · 星尘 +65%',
-    enemyHp: 1.58, enemyDmg: 1.3, enemySpeed: 1.04, bulletSpeed: 1.18, bulletDmg: 1.22, spawn: 1.12,
+    enemyHp: 1.58, enemyDmg: 1.3, enemySpeed: 1.04, bulletSpeed: 1.18, bulletDmg: 1.22, spawn: 1.24,
     bossHp: 1.72, bossDmg: 1.28, bossRate: 1.26, xp: 1.22, dust: 1.65, elite: 1.3, dodgeCd: 0.65, score: 1.8 },
   { id: 'singularity', name: '极度困难', icon: '◈', aiOnly: true,
     desc: '只有 AI 才能完成 · 极限弹幕与星王压制 · 打开观测者「AI 观赏模式」看它怎么躲',
@@ -440,13 +440,12 @@ export const DIFFICULTIES = [
 ];
 export const DIFFICULTY_MAP = Object.fromEntries(DIFFICULTIES.map(d => [d.id, d]));
 
-// AI 极限挑战规则：道具极度稀缺 + 周期封锁只留唯一移动突破点。
-// 这些参数只作用于显式开启挑战的局，不影响常规游玩。
+// AI 极限挑战规则：只收紧补给，不人为开缺口或走廊，全部难度由自然弹幕与刷怪决定生存空间
 export const CHALLENGE_MODES = {
-  standard: { id: 'standard', name: '常规', desc: '正常掉落与走位空间',
-    dropRate: 1, choke: false, chokeGap: 60, chokePeriod: 24, chokeSpeed: 190, gapSpeed: 110 },
-  bridge: { id: 'bridge', name: '零补给 · 独木桥', desc: '道具掉率 4% · 周期封锁只留 1 个移动缺口',
-    dropRate: 0.04, choke: true, chokeGap: 44, chokePeriod: 22, chokeSpeed: 210, gapSpeed: 130 },
-  limit: { id: 'limit', name: 'AI 极限演算', desc: '道具掉率 0% · 唯一窄缺口 + 极速封锁，只有反复演算才能穿过',
-    dropRate: 0, choke: true, chokeGap: 36, chokePeriod: 16, chokeSpeed: 260, gapSpeed: 165 },
+  standard: { id: 'standard', name: '常规', desc: '正常掉落与自然走位空间',
+    dropRate: 1 },
+  bridge: { id: 'bridge', name: '零补给 · 独木桥', desc: '道具掉率 4% · 自然高难弹幕',
+    dropRate: 0.04 },
+  limit: { id: 'limit', name: 'AI 极限演算', desc: '道具掉率 0% · 纯靠多轮物理演算穿过自然弹幕',
+    dropRate: 0 },
 };

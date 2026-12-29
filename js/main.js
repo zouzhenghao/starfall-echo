@@ -141,7 +141,7 @@ function refreshObserverPanel() {
   document.querySelectorAll('.obs-pills').forEach(g => {
     const key = g.dataset.obsGroup;
     g.querySelectorAll('button').forEach(b => {
-      const val = key === 'choke' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
+      const val = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
       b.classList.toggle('active', val === observer.flags[key]);
     });
   });
@@ -149,7 +149,7 @@ function refreshObserverPanel() {
   document.querySelectorAll('.obs-custom').forEach(b => b.classList.remove('active'));
   $('#btn-obs-spectacle').classList.toggle('on',
     observer.flags.autoPilot && observer.flags.pathViz && observer.flags.showDecision && !observer.flags.god);
-  $('#btn-obs-limit')?.classList.toggle('on', observer.flags.choke && observer.flags.dropRate === 0);
+  $('#btn-obs-limit')?.classList.toggle('on', observer.flags.dropRate === 0 && observer.flags.autoPilot);
   $('#observer-status').textContent = assistStatusText();
 }
 $('#btn-obs-advanced').addEventListener('click', () => {
@@ -173,9 +173,9 @@ document.querySelectorAll('.obs-toggle').forEach(b => b.addEventListener('click'
 document.querySelectorAll('.obs-pills').forEach(g => g.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const key = g.dataset.obsGroup;
-  const val = key === 'choke' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
+  const val = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
   observer.setFlag(key, val);
-  if (['replayScale', 'replayDur', 'computePasses', 'dropRate', 'chokeGap', 'choke'].includes(key)) observer.setCustomFlag(key, val);
+  if (['replayScale', 'replayDur', 'computePasses', 'dropRate'].includes(key)) observer.setCustomFlag(key, val);
   if (key === 'speed') speed = observer.flags.speed;
   if (engine) observer.syncEngine(engine, 0);
   refreshObserverPanel();
@@ -223,13 +223,10 @@ $('#btn-obs-limit').addEventListener('click', () => {
   observer.applyCustomMode('limit');
   observer.setFlag('autoPilot', true);
   observer.setFlag('autoUlt', true);
-  currentDifficulty = 'singularity';
-  onSettingChange('difficulty', currentDifficulty);
-  refreshChars();
   speed = observer.flags.speed;
   if (engine) observer.syncEngine(engine, 0);
   toggleObserverPanel(false);
-  ui.toast('◎ AI 极限演算已开启 · 零补给 / 唯一突破点 / 6 轮反复演算（慢放默认关闭）', 3400);
+  ui.toast(`◎ AI 极限演算已开启 · 当前难度「${DIFFICULTY_MAP[currentDifficulty]?.name}」零补给 / 6 轮反复演算（慢放默认关闭）`, 3400);
   refreshObserverPanel();
 });
 $('#btn-observer-close').addEventListener('click', () => toggleObserverPanel());
@@ -284,7 +281,6 @@ function onSettingChange(key, value) {
     if (value !== 'singularity' && observer._challengeArmed) {
       observer._challengeArmed = false;
       observer.flags.dropRate = 1;
-      observer.flags.choke = false;
       refreshObserverPanel();
     }
   }
@@ -359,14 +355,9 @@ function startRun(mode = currentMode, charId = selectedChar) {
   const observerLive = observer.unlocked && observer._challengeArmed;
   if (!observerLive) {
     observer.flags.dropRate = 1;
-    observer.flags.choke = false;
     if (observer.unlocked) refreshObserverPanel();
   }
-  const challenge = observerLive && (observer.flags.choke || observer.flags.dropRate < 1) ? {
-    dropRate: observer.flags.dropRate,
-    choke: observer.flags.choke,
-    chokeGap: observer.flags.chokeGap,
-  } : null;
+  const challenge = observerLive && observer.flags.dropRate < 1 ? { dropRate: observer.flags.dropRate } : null;
   engine = new GameEngine({ mode, charId, save: store.get(), difficulty: currentDifficulty, challenge });
   observer.resetRunFlags();
   observer.syncEngine(engine, 0);

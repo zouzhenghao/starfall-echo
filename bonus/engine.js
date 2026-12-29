@@ -1,27 +1,12 @@
 // 回响审判 · 躲避球 2.0 —— 无剧情连续弹幕躲避引擎
 // 心形运动与弹幕推进均为纯函数，供自动躲避 AI 逐帧共用。
 import { RNG } from '../js/rng.js';
-import { ARENA, SOUL_BASE, DIFFICULTY_MAP, SKILLS, PICKUPS, TRIALS, CORRIDOR, CHALLENGE_MODES } from './data.js';
+import { ARENA, SOUL_BASE, DIFFICULTY_MAP, SKILLS, PICKUPS, TRIALS, CHALLENGE_MODES } from './data.js';
 import { ATTACKS, ATTACK_MAP, PRIMITIVES, spawnBall, spawnHazard, spawnPickup,
-  hazardHit, blockadeStateAt, composeAttack, makeAttackState, runAttackState } from './patterns.js';
+  hazardHit, composeAttack, makeAttackState, runAttackState } from './patterns.js';
 
 const W = ARENA.w, H = ARENA.h;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-
-// 饱和弹幕唯一零伤走廊：把落入走廊的弹幕沿法线推至走廊边缘，引擎与 AI 仿真共用以保持严格同构
-export function pushOutOfCorridor(bullets, corridor, hitR) {
-  if (!corridor) return;
-  const top = corridor.cy - corridor.half, bot = corridor.cy + corridor.half;
-  const dan = hitR * 0.72;
-  for (const b of bullets) {
-    const pad = b.r + dan;
-    if (b.y > top - pad && b.y < bot + pad) {
-      const dTop = b.y - (top - pad), dBot = (bot + pad) - b.y;
-      if (dTop < dBot) { b.y = top - pad; b.vy = -Math.abs(b.vy) * 0.35; }
-      else { b.y = bot + pad; b.vy = Math.abs(b.vy) * 0.35; }
-    }
-  }
-}
 
 // ---- 与 AI 共用的心形运动一步 ----
 export function stepSoulMotion(s, input, dt, opts = {}) {
@@ -117,8 +102,7 @@ export class DodgeEngine {
   constructor({ difficulty = 'normal', seed = null, observer = null, challenge = null } = {}) {
     this.diff = DIFFICULTY_MAP[difficulty] || DIFFICULTY_MAP.normal;
     const cfg = typeof challenge === 'string' ? CHALLENGE_MODES[challenge] : challenge;
-    this.challenge = { dropRate: 1, saturation: false, corridorWidth: 40,
-      ...(cfg && typeof cfg === 'object' ? cfg : {}) };
+    this.challenge = { dropRate: 1, ...(cfg && typeof cfg === 'object' ? cfg : {}) };
     this.rng = new RNG(seed ?? (Date.now() ^ 0x9e3779b9));
     this.ob = observer;
     this.maxBullets = this.diff.id === 'easy' ? 130 : 320;
@@ -147,12 +131,8 @@ export class DodgeEngine {
     this.stats = {
       hits: 0, exposures: 0, perfectTime: 0, maxCombo: 0, dashes: 0, bursts: 0,
       guards: 0, stars: 0, pickups: 0, cleared: 0, portals: 0,
-      blockades: 0, blockadePassed: 0, blockadeHits: 0,
-      trials: 0, trialStars: 0, corridorSteps: 0,
+      trials: 0, trialStars: 0,
     };
-    this.corridor = null;
-    this.corridorT = 0;
-    this.corridorAcc = 0;
     this.trialIndex = 0;
     this.trialDone = false;
     this.stageTime = 0;
@@ -169,7 +149,6 @@ export class DodgeEngine {
       speedMult: 1,
     };
     this.nextAttack(true);
-    this._updateCorridor(0);
   }
 
   markAssist(flag) {
@@ -179,10 +158,7 @@ export class DodgeEngine {
   emit(type, data = {}) { this.events.push({ type, ...data }); }
   drainEvents() { const out = this.events; this.events = []; return out; }
 
-  // 饱和弹幕唯一走廊：极度困难与极限演算默认开启，弹幕铺满全场但仅留 1 条漂移零伤通道
-  get saturationActive() { return !!this.challenge?.saturation || this.diff.id === 'singularity'; }
-  get corridorWidth() { return clamp(Number(this.challenge?.corridorWidth ?? 40), CORRIDOR.minWidth, CORRIDOR.maxWidth); }
-  // 极度困难压力阶：每 30 秒升一阶（上限 4 阶），弹速/密度额外加压但保留唯一可解通道
+  // 极度困难压力阶：每 30 秒升一阶（上限 4 阶），弹速/密度自然加压，AI 演算等级同步提升
   get observerTier() { return this.diff.id === 'singularity' ? Math.min(4, Math.floor(this.time / 30)) : 0; }
   get speedNow() {
     return this.diff.bulletSpeed * (1 + Math.min(1.15, this.time / 140 * this.diff.ramp))
@@ -190,8 +166,7 @@ export class DodgeEngine {
   }
   get densityNow() {
     return this.diff.density * (1 + Math.min(1.25, this.time / 120 * this.diff.ramp))
-      * (1 + (this.phase - 1) * 0.04) * (1 + this.observerTier * 0.07)
-      * (this.saturationActive ? 1.22 : 1);
+      * (1 + (this.phase - 1) * 0.04) * (1 + this.observerTier * 0.07);
   }
   get combo() { return Math.min(5, this.stats.maxCombo); }
   get comboMult() { return 1 + this.combo * 0.25; }
@@ -221,11 +196,11 @@ export class DodgeEngine {
 
   nextAttack(first = false) {
     const d = this.diff;
-    const hold = Math.max(3.1, 7.2 - (this.phase - 1) * 0.55) / (0.72 + d.ramp * 0.28);
+    const hold = Math.max(3.1, 7.2 - (this.phase - 1) * 0.55) / (0.72 + d.ramp * 0.28) * (d.attackGap ?? 1);
     this.attackHold = hold;
     this.attackElapsed = 0;
     let def;
-    if (!first && this.phase >= 2 && this.rng.chance(Math.min(0.65, 0.22 + this.phase * 0.08))) {
+    if (!first && this.phase >= 2 && this.rng.chance(Math.min(0.68, 0.22 + this.phase * 0.08 + (d.comboBonus ?? 0)))) {
       def = composeAttack(this, this.phase);
     } else {
       const pool = this.time < 18
@@ -406,31 +381,13 @@ export class DodgeEngine {
     b.vx = dx / d * 150; b.vy = dy / d * 150; b.deflected = true;
   }
 
-  // 饱和弹幕唯一零伤走廊：一条横向贯穿、持续上下漂移的窄带，弹幕被分流到走廊两侧，
-  // 全场仅此一条零伤路径；与 AI 仿真共用 pushOutOfCorridor，保证预测与真实严格同构
-  _updateCorridor(dt) {
-    if (!this.saturationActive) { this.corridor = null; return; }
-    const half = this.corridorWidth * 0.5;
-    const amp = H * 0.5 - half - 12;
-    const rate = CORRIDOR.drift + Math.min(0.32, (this.phase - 1) * 0.055);
-    this.corridorT += dt;
-    const cy = clamp(H * 0.5 + Math.sin(this.corridorT * rate) * amp * CORRIDOR.amplitude * 2.4, half + 10, H - half - 10);
-    this.corridor = { cy, half, t: this.corridorT };
-    pushOutOfCorridor(this.bullets, this.corridor, this.hitRadius);
-    // 玩家在唯一走廊内安全穿行，每累计 3.5 秒记 1 次里程碑（供慢放讲解复盘）
-    if (Math.abs(this.player.y - cy) <= half) {
-      this.corridorAcc += dt;
-      if (this.corridorAcc >= 3.5) { this.corridorAcc = 0; this.stats.corridorSteps++; }
-    }
-  }
-
   _updateHazards(dt) {
     const p = this.player;
     const hitR = this.hitRadius;
     for (let i = this.hazards.length - 1; i >= 0; i--) {
       const h = this.hazards[i];
       if (h.hitCd > 0) h.hitCd -= dt;
-      if (h.kind !== 'blockade') h.t += dt;
+      h.t += dt;
       if (h.t >= h.warn + h.active) { this.hazards.splice(i, 1); continue; }
       if (h.kind === 'portal' && h.t >= h.warn && !h.used) {
         if (Math.hypot(p.x - h.x, p.y - h.y) < h.r + p.radius) {
@@ -461,7 +418,6 @@ export class DodgeEngine {
         if ((h.hitCd || 0) <= 0) {
           h.hitCd = 0.6;
           this.stats.exposures++;
-          if (h.kind === 'blockade' && this._hit(1)) this.stats.blockadeHits++;
         }
       }
     }
@@ -536,7 +492,7 @@ export class DodgeEngine {
     this.time += simDt;
     this.stats.perfectTime += simDt;
     this.stats.maxCombo = Math.max(this.stats.maxCombo, Math.min(5, Math.floor(this.stats.perfectTime / 8)));
-    const newPhase = 1 + Math.floor(this.time / 45);
+    const newPhase = 1 + Math.floor(this.time / (this.diff.phaseLen || 45));
     if (newPhase !== this.phase) {
       this.phase = newPhase;
       this._startTrial(newPhase);
@@ -573,7 +529,6 @@ export class DodgeEngine {
     };
     stepSoulMotion(p, input, simDt, opts);
     runAttackState(this, this.attack, simDt);
-    this._updateCorridor(simDt);
     this._updateBullets(simDt);
     this._updatePickups(simDt);
     this._updateEffects(simDt);

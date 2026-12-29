@@ -1,49 +1,52 @@
 // 回响审判 · 躲避球 2.0 —— 无剧情连续弹幕躲避数据表
-export const VERSION = '2.6.0';
+export const VERSION = '2.7.0';
 export const ARENA = { w: 360, h: 216 };
 export const SOUL_BASE = { speed: 132, radius: 5.2, hitRadius: 2.9, gravity: 560, jump: 255 };
 
 export const DIFFICULTIES = [
   {
     id: 'easy', name: '简单', en: 'EASY', icon: '♥',
-    desc: '慢弹幕、小判定、30 点生命、技能冷却更短，还会指出安全方向。想轻松玩就选这个。',
+    desc: '慢弹幕、小判定、30 点生命、技能冷却更短，招式停留久且阶段舒缓，还会指出安全方向。',
     bulletSpeed: 0.66, density: 0.56, hitbox: 0.72, hp: 30, kr: 0.25,
     ramp: 0.55, skillCd: 0.75, scoreMult: 0.6, hint: true, mindRead: false, telegraph: 1.35,
+    attackGap: 1.28, comboBonus: 0, phaseLen: 60,
   },
   {
     id: 'normal', name: '标准', en: 'NORMAL', icon: '◈',
     desc: '正统弹幕节奏：有压迫感、招式规律清楚，靠背板与走位能撑很久。',
     bulletSpeed: 0.94, density: 0.88, hitbox: 0.88, hp: 20, kr: 0.55,
     ramp: 0.9, skillCd: 1.0, scoreMult: 1.0, hint: false, mindRead: false, telegraph: 1.0,
+    attackGap: 1.0, comboBonus: 0.02, phaseLen: 48,
   },
   {
     id: 'hard', name: '困难', en: 'HARD', icon: '⚡',
     desc: '招式切换更快、组合技更密，12 点生命。需要专注与稳定微操。',
     bulletSpeed: 1.2, density: 1.22, hitbox: 1.0, hp: 12, kr: 1.0,
     ramp: 1.25, skillCd: 1.12, scoreMult: 1.7, hint: false, mindRead: false, telegraph: 0.88,
+    attackGap: 0.82, comboBonus: 0.08, phaseLen: 42,
   },
   {
     id: 'judgement', name: '审判级', en: 'JUDGEMENT', icon: '♛',
-    desc: '极难。8 点生命、超密高速弹幕、高频组合技与预判追击，撑过一分钟都算本事。',
+    desc: '极难但人类仍可挑战：8 点生命、超密高速弹幕、高频组合技与预判追击，撑过一分钟都算本事。',
     bulletSpeed: 1.5, density: 1.58, hitbox: 1.05, hp: 8, kr: 1.5,
     ramp: 1.7, skillCd: 1.25, scoreMult: 2.8, hint: false, mindRead: true, telegraph: 0.72,
+    attackGap: 0.7, comboBonus: 0.14, phaseLen: 38,
   },
   {
     id: 'singularity', name: '极度困难', en: 'AI ONLY', icon: '◉', aiOnly: true,
-    desc: '只有 AI 才能完成 · 满屏饱和弹幕只留 1 条漂移零伤走廊 · 开启「AI 观赏模式」看它穿行',
+    desc: '只有 AI 才能完成 · 全场自然高密弹幕、无人为通道 · 开启「AI 观赏模式」看它靠演算穿过唯一生路',
     bulletSpeed: 1.88, density: 2.0, hitbox: 1.05, hp: 5, kr: 2.0,
     ramp: 2.2, skillCd: 1.35, scoreMult: 4.2, hint: false, mindRead: true, telegraph: 0.56,
+    attackGap: 0.6, comboBonus: 0.2, phaseLen: 34,
   },
 ];
 export const DIFFICULTY_MAP = Object.fromEntries(DIFFICULTIES.map(d => [d.id, d]));
 
-// 饱和弹幕唯一走廊：弹幕铺满全场，仅沿一条持续漂移的窄带分流，AI 必须反复演算沿唯一零伤路径穿行
-export const CORRIDOR = { minWidth: 28, maxWidth: 60, drift: 0.52, amplitude: 0.36 };
-
+// 挑战规则只调整补给稀缺度：不人为开缺口或走廊，全部难度都由真实弹幕本身决定生存路径
 export const CHALLENGE_MODES = {
-  standard: { id: 'standard', name: '常规', dropRate: 1, saturation: false, corridorWidth: 40 },
-  bridge:   { id: 'bridge', name: '零补给 · 独木桥', dropRate: 0.04, saturation: true, corridorWidth: 40 },
-  limit:    { id: 'limit', name: 'AI 极限演算', dropRate: 0, saturation: true, corridorWidth: 36 },
+  standard: { id: 'standard', name: '常规', dropRate: 1 },
+  bridge:   { id: 'bridge', name: '零补给 · 独木桥', dropRate: 0.04 },
+  limit:    { id: 'limit', name: 'AI 极限演算', dropRate: 0 },
 };
 
 export const HEART_MODES = {
@@ -93,24 +96,24 @@ export const OBSERVER_PRESETS = {
   stress:      { name: '极限压测', desc: '自动躲避 + 2× 弹速 + 遥测', flags: { autoPilot: true, timeScale: 2, pathViz: true, telemetry: true, autoSkill: true } },
   spectacle:   { name: 'AI 观赏', desc: '纯 AI 极限走位 + 轨迹/热区 + 中文解说，不开无敌（慢放默认关闭，可手动开启）',
     flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: false, autoSkill: true } },
-  limit:       { name: 'AI 极限演算', desc: '零补给 + 满屏饱和弹幕唯一零伤走廊 + 6 轮反复演算（慢放默认关闭，可手动开启）',
+  limit:       { name: 'AI 极限演算', desc: '零补给 + 自然高密弹幕 + 6 轮反复演算找唯一生路（慢放默认关闭，可手动开启）',
     flags: { autoPilot: true, pathViz: true, safeViz: true, telemetry: true, showDecision: true, autoReplay: false, autoSkill: true, autoRevive: true,
-      dropRate: 0, saturation: true, corridorWidth: 36, computePasses: 6, replayScale: 0.18, replayDur: 3.2 } },
+      dropRate: 0, computePasses: 6, replayScale: 0.18, replayDur: 3.2 } },
   reset:       { name: '全部关闭', desc: '关闭所有辅助能力', flags: {} },
 };
 
 // 自定义模式：与观测者面板一一对应，配置跨局持久化
 export const CUSTOM_MODES = {
-  bridge: { name: '零补给 · 独木桥', desc: '掉率 4% · 40px 唯一零伤走廊 · 4 轮演算',
-    cfg: { dropRate: 0.04, saturation: true, corridorWidth: 40, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
+  bridge: { name: '零补给 · 独木桥', desc: '掉率 4% · 4 轮物理演算',
+    cfg: { dropRate: 0.04, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
       pathViz: true, safeViz: true, showDecision: true, autoReplay: false, autoSkill: true } },
-  limit: { name: 'AI 极限演算', desc: '掉率 0% · 36px 唯一零伤走廊 · 6 轮演算（慢放可选）',
-    cfg: { dropRate: 0, saturation: true, corridorWidth: 36, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
+  limit: { name: 'AI 极限演算', desc: '掉率 0% · 6 轮反复演算（慢放可选）',
+    cfg: { dropRate: 0, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
       pathViz: true, safeViz: true, showDecision: true, autoReplay: false, autoSkill: true, autoRevive: true } },
-  pure: { name: '纯享 · 无轨迹', desc: '唯一零伤走廊，不显示轨迹与热区，慢放可选',
-    cfg: { dropRate: 0.04, saturation: true, corridorWidth: 40, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
+  pure: { name: '纯享 · 无轨迹', desc: '零补给，不显示轨迹与热区，慢放可选',
+    cfg: { dropRate: 0.04, computePasses: 4, replayScale: 0.22, replayDur: 2.4,
       pathViz: false, safeViz: false, showDecision: true, autoReplay: false, autoSkill: true } },
-  speedrun: { name: '极速演算', desc: '2× 弹速，看高速下 AI 如何沿唯一走廊穿行',
-    cfg: { dropRate: 0.04, saturation: true, corridorWidth: 40, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
+  speedrun: { name: '极速演算', desc: '2× 弹速，看高速下 AI 如何逐帧演算穿过弹隙',
+    cfg: { dropRate: 0.04, computePasses: 6, replayScale: 0.18, replayDur: 3.2,
       timeScale: 2, pathViz: true, safeViz: true, showDecision: true, autoReplay: false, autoSkill: true } },
 };

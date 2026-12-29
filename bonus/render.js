@@ -41,7 +41,6 @@ export class Renderer {
     ctx.fillRect(0, 0, W, H);
     ctx.translate(sx, sy);
     this._grid(ctx, engine.time);
-    this._corridor(ctx, engine.corridor);
 
     const flags = observer?.flags || {};
     const replay = observer?.replay?.active;
@@ -66,21 +65,6 @@ export class Renderer {
     ctx.strokeStyle = 'rgba(230,240,255,.9)';
     ctx.lineWidth = 2;
     ctx.strokeRect(1, 1, W - 2, H - 2);
-  }
-
-  _corridor(ctx, c) {
-    if (!c) return;
-    ctx.save();
-    ctx.fillStyle = 'rgba(142,245,194,.055)';
-    ctx.fillRect(0, c.cy - c.half, W, c.half * 2);
-    ctx.strokeStyle = 'rgba(142,245,194,.45)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([6, 5]);
-    ctx.beginPath();
-    ctx.moveTo(0, c.cy - c.half); ctx.lineTo(W, c.cy - c.half);
-    ctx.moveTo(0, c.cy + c.half); ctx.lineTo(W, c.cy + c.half);
-    ctx.stroke();
-    ctx.restore();
   }
 
   _grid(ctx, t) {
@@ -210,37 +194,6 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(h.x, h.y, h.r * (1 - k * 0.3), 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = 'rgba(124,231,255,.16)';
         ctx.beginPath(); ctx.arc(h.x, h.y, 6 + k * 4, 0, Math.PI * 2); ctx.fill();
-      } else if (h.kind === 'blockade') {
-        const lo = h.gap - h.gapW / 2, hi = h.gap + h.gapW / 2;
-        ctx.fillStyle = warn ? `rgba(255,90,110,${alpha * 0.3})` : 'rgba(255,80,100,.82)';
-        ctx.strokeStyle = warn ? `rgba(255,120,130,${alpha})` : '#ffd6dc';
-        ctx.lineWidth = warn ? 1 : 1.6;
-        if (warn) ctx.setLineDash([5, 4]);
-        if (h.axis === 'v') {
-          for (const [y0, y1] of [[6, lo], [hi, H - 6]]) {
-            if (y1 <= y0) continue;
-            ctx.fillRect(h.pos - h.thickness / 2, y0, h.thickness, y1 - y0);
-            ctx.beginPath(); ctx.moveTo(h.pos, y0); ctx.lineTo(h.pos, y1); ctx.stroke();
-          }
-          ctx.setLineDash([]);
-          ctx.strokeStyle = '#8ef5c2'; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.moveTo(h.pos - 7, lo); ctx.lineTo(h.pos + 7, lo);
-          ctx.moveTo(h.pos - 7, hi); ctx.lineTo(h.pos + 7, hi); ctx.stroke();
-          ctx.fillStyle = 'rgba(142,245,194,.85)'; ctx.font = 'bold 7px monospace'; ctx.textAlign = 'center';
-          ctx.fillText('突破点', h.pos, Math.max(10, lo - 5));
-        } else {
-          for (const [x0, x1] of [[6, lo], [hi, W - 6]]) {
-            if (x1 <= x0) continue;
-            ctx.fillRect(x0, h.pos - h.thickness / 2, x1 - x0, h.thickness);
-            ctx.beginPath(); ctx.moveTo(x0, h.pos); ctx.lineTo(x1, h.pos); ctx.stroke();
-          }
-          ctx.setLineDash([]);
-          ctx.strokeStyle = '#8ef5c2'; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.moveTo(lo, h.pos - 7); ctx.lineTo(lo, h.pos + 7);
-          ctx.moveTo(hi, h.pos - 7); ctx.lineTo(hi, h.pos + 7); ctx.stroke();
-          ctx.fillStyle = 'rgba(142,245,194,.85)'; ctx.font = 'bold 7px monospace'; ctx.textAlign = 'center';
-          ctx.fillText('唯一突破点', h.gap, Math.max(10, h.pos - 8));
-        }
       }
       ctx.restore();
     }

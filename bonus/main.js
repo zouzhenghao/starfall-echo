@@ -75,7 +75,7 @@ function grantAch(id) {
 
 function renderTitle() {
   $('#diff-list').innerHTML = DIFFICULTIES.map(d => `<button class="diff-btn ${d.id === difficulty ? 'active' : ''}" data-diff="${d.id}">
-    <strong>${d.icon} ${d.name}</strong><small>${d.en}</small>
+    <strong>${d.icon} ${d.name}</strong><small>${d.en} · ${d.hp}HP · ${d.phaseLen}s/阶</small>
   </button>`).join('');
   $('#diff-desc').textContent = DIFFICULTY_MAP[difficulty].desc;
   $('#title-records').innerHTML =
@@ -96,11 +96,7 @@ function startRun({ diff = null, seed = null } = {}) {
   const custom = observer.loadCustom();
   if (!custom && spectacleArmed) observer.applyPreset('spectacle');
   difficulty = diff || difficulty;
-  const challenge = (observer.flags.saturation || observer.flags.dropRate < 1) ? {
-    dropRate: observer.flags.dropRate,
-    saturation: observer.flags.saturation,
-    corridorWidth: observer.flags.corridorWidth,
-  } : null;
+  const challenge = observer.flags.dropRate < 1 ? { dropRate: observer.flags.dropRate } : null;
   engine = new DodgeEngine({ difficulty, seed, observer, challenge });
   observer.syncEngine(engine, 0);
   renderer.shake = 0;
@@ -141,7 +137,7 @@ function refreshObserverPanel() {
   $$('.obs-pills').forEach(g => {
     const key = g.dataset.obsGroup;
     g.querySelectorAll('button').forEach(b => {
-      const v = key === 'saturation' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
+      const v = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
       b.classList.toggle('active', v === observer.flags[key]);
     });
   });
@@ -149,7 +145,7 @@ function refreshObserverPanel() {
   $$('.obs-custom').forEach(b => b.classList.remove('active'));
   $('#btn-obs-spectacle').classList.toggle('on',
     observer.flags.autoPilot && observer.flags.pathViz && observer.flags.showDecision && !observer.flags.god);
-  $('#btn-obs-limit')?.classList.toggle('on', observer.flags.saturation && observer.flags.dropRate === 0);
+  $('#btn-obs-limit')?.classList.toggle('on', observer.flags.dropRate === 0 && observer.flags.autoPilot);
   $('#observer-status').textContent = engine
     ? (engine.assisted ? `辅助局：${engine.assistFlags.slice(0, 4).join(' / ')}` : '协议待命')
     : '协议已解锁 · 进入战斗后可注入指令';
@@ -391,11 +387,9 @@ $('#btn-obs-spectacle').addEventListener('click', () => {
 $('#btn-obs-limit').addEventListener('click', () => {
   const msg = observer.applyCustomMode('limit');
   spectacleArmed = true;
-  const already = engine && engine.diff.id === 'singularity';
-  if (!already) setDifficulty('singularity');
   observer.syncEngine(engine, 0);
   toggleObserverPanel(false);
-  toast('◎ ' + msg + (already ? ' · 正在演算' : ' · 下一局进入极度困难'), 3400);
+  toast('◎ ' + msg + ' · 当前难度「' + DIFFICULTY_MAP[difficulty]?.name + '」零补给演算', 3400);
   refreshObserverPanel();
 });
 $('#btn-observer-close').addEventListener('click', () => toggleObserverPanel(false));
@@ -405,7 +399,7 @@ $('#btn-observer-disable').addEventListener('click', () => {
 $$('.obs-toggle, .obs-hero').forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.obs;
   observer.setFlag(k, !observer.flags[k]);
-  if (['saturation', 'corridorWidth', 'pathViz', 'safeViz', 'showDecision', 'autoReplay'].includes(k)) observer.setCustomFlag(k, observer.flags[k]);
+  if (['pathViz', 'safeViz', 'showDecision', 'autoReplay'].includes(k)) observer.setCustomFlag(k, observer.flags[k]);
   if (k === 'autoPilot' && observer.flags.autoPilot) {
     observer.flags.autoSkill = true;
   }
@@ -428,9 +422,9 @@ $$('.obs-custom').forEach(b => b.addEventListener('click', () => {
 $$('.obs-pills').forEach(g => g.querySelectorAll('button').forEach(b => {
   b.addEventListener('click', () => {
     const key = g.dataset.obsGroup;
-    const val = key === 'saturation' ? b.dataset.val === '1' : (key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val));
+    const val = key === 'aiProfile' ? b.dataset.val : Number(b.dataset.val);
     observer.setFlag(key, val);
-    if (['replayScale', 'replayDur', 'computePasses', 'dropRate', 'corridorWidth', 'saturation'].includes(key)) observer.setCustomFlag(key, val);
+    if (['replayScale', 'replayDur', 'computePasses', 'dropRate'].includes(key)) observer.setCustomFlag(key, val);
     refreshObserverPanel();
   });
 }));

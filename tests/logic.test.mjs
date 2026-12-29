@@ -671,24 +671,22 @@ test('v1.6：相位应急护盾冷却与推开效果', () => {
   assert.ok(e.player.hp < hp);
 });
 
-test('v1.7：AI 极限演算 · 零补给 / 唯一突破点 / 多轮反复演算 / 慢放可选', () => {
+test('v1.7：AI 极限演算 · 零补给 / 自然高密弹幕 / 多轮反复演算 / 慢放可选', () => {
   const obs = new ObserverProtocol();
   assert.ok(obs.applyCustomMode('limit').includes('AI 极限演算'));
   assert.equal(obs.flags.dropRate, 0);
-  assert.equal(obs.flags.choke, true);
   assert.equal(obs.flags.computePasses, 6);
   assert.equal(obs.flags.replayScale, 0.18);
   assert.equal(obs.flags.autoReplay, false, '极限模式慢放必须默认关闭');
   const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 404, difficulty: 'singularity',
-    challenge: { dropRate: 0, choke: true, chokeGap: 36, chokePeriod: 10, chokeSpeed: 260, gapSpeed: 165 } });
+    challenge: { dropRate: 0 } });
   obs.syncEngine(e, 0);
   e.player.invuln = 999;
-  for (let i = 0; i < 60 * 12 && !e.hazards.some(h => h.kind === 'blockade'); i++) {
+  for (let i = 0; i < 60 * 12; i++) {
     e.step(1 / 60, obs.autoInput(e, 1 / 60));
     e.drainEvents();
   }
-  const b = e.hazards.find(h => h.kind === 'blockade');
-  assert.ok(b, '极限模式应生成唯一突破点封锁幕');
+  assert.equal(e.hazards.filter(h => h.kind === 'blockade').length, 0, '不得生成人为封锁幕');
   assert.equal(e.drops.filter(d => d.kind !== 'xp').length, 0, '零补给不应生成任何补给道具（经验晶体仍正常产出）');
   for (let i = 0; i < 60 * 2; i++) {
     obs.tickReplay(1 / 60); obs.syncEngine(e, 1 / 60);
@@ -697,7 +695,6 @@ test('v1.7：AI 极限演算 · 零补给 / 唯一突破点 / 多轮反复演算
   }
   assert.ok(obs.compute.passes >= 6, 'AI 应执行 6 轮反复演算');
   assert.ok(obs.compute.iterations > 120, 'AI 应累计多轮轨迹计算');
-  assert.ok(obs.compute.target, 'AI 应预测唯一突破点坐标');
   assert.equal(obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过'), false, '未手动开启时不得慢放');
   obs.setFlag('autoReplay', true);
   assert.equal(obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过'), true, '手动开启后应可慢放');
@@ -735,7 +732,7 @@ test('v2.0：慢放默认关闭，手动开启后精准触发（普通不误报�
   obs.syncEngine(sing, 0);
   obs.replay.cd = 0;
   assert.equal(obs.humanGate(sing).ok, true);
-  assert.equal(obs.triggerReplay('极难唯一走廊', '人类躲不掉', 'AI 演算'), true);
+  assert.equal(obs.triggerReplay('极难唯一生路', '人类躲不掉', 'AI 演算'), true);
   assert.equal(obs.replay.active, true);
   assert.equal(obs.replayTimeScale, 0.22);
 });
@@ -744,7 +741,7 @@ test('v1.9：极度困难压力阶与观测者等级同步升级（非必死）'
   const obs = new ObserverProtocol();
   obs.applyPreset('spectacle');
   const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 707, difficulty: 'singularity' });
-  obs.setFlag('choke', true);
+  obs.applyCustomMode('limit');
   obs.syncEngine(e, 0);
   assert.equal(e.observerTier, 0);
   assert.equal(e.pressureMult, 1);
@@ -766,7 +763,7 @@ test('v1.9：极度困难压力阶与观测者等级同步升级（非必死）'
 
 test('v1.9.1：经验晶体不受道具掉率门控，零补给下仍 100% 产出', () => {
   const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 801, difficulty: 'normal',
-    challenge: { dropRate: 0, choke: false } });
+    challenge: { dropRate: 0 } });
   const fake = { x: 100, y: 100, xp: 12, isBoss: false, elite: false, score: 10,
     radius: 12, color: '#fff', type: 'skitter', dead: false };
   for (let i = 0; i < 20; i++) { fake.dead = false; e._killEnemy(fake, 'test'); }
@@ -822,6 +819,31 @@ test('v2.0：星环悬赏按固定顺序推进、达成给奖并解锁下一目�
   assert.equal(s.player.hp, 10, '零补给局悬赏不得回血');
   assert.equal(s.rerolls, 0, '零补给局悬赏不得给重抽');
   assert.ok(s.stats.dust >= 25, '零补给局仍应给星尘与星能');
+});
+
+test('v2.7：四档难度自然梯度区分，前三档人类可玩，无人为封锁突破点', () => {
+  assert.equal(DIFFICULTIES.length, 4);
+  for (let i = 1; i < DIFFICULTIES.length; i++) {
+    const a = DIFFICULTIES[i - 1], b = DIFFICULTIES[i];
+    assert.ok(b.enemyHp > a.enemyHp && b.enemyDmg > a.enemyDmg, `${b.name} 敌人强度应递增`);
+    assert.ok(b.bulletSpeed > a.bulletSpeed && b.spawn > a.spawn, `${b.name} 弹幕与刷怪应递增`);
+    assert.ok(b.score > a.score, `${b.name} 得分倍率应递增`);
+  }
+  assert.equal(DIFFICULTIES.filter(d => !d.aiOnly).length, 3, '前三档均为人类可玩难度');
+  const e = new GameEngine({ mode: 'main', charId: 'ranger', seed: 909, difficulty: 'singularity' });
+  e.player.invuln = 999;
+  for (let i = 0; i < 60 * 6; i++) { e.step(1 / 60, {}); e.drainEvents(); }
+  assert.equal(e.hazards.filter(h => h.kind === 'blockade').length, 0, '不得生成人为封锁幕');
+  const obs = new ObserverProtocol();
+  obs.applyPreset('spectacle');
+  const en = new GameEngine({ mode: 'main', charId: 'ranger', seed: 909, difficulty: 'normal' });
+  obs.syncEngine(en, 0);
+  for (let i = 0; i < 60 * 3; i++) {
+    obs.syncEngine(en, 1 / 60);
+    en.step(1 / 60, obs.autoInput(en, 1 / 60));
+    en.drainEvents();
+  }
+  assert.ok(en.player.hp === en.player.maxHp, 'AI 在标准难度应零伤');
 });
 
 console.log(`\n结果：${passed} 组全部通过`);

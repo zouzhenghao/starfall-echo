@@ -42,25 +42,7 @@ export function spawnPickup(e, o) {
   e.pickups.push({ kind: o.kind || 'star', x: o.x, y: o.y, r: 5.2, age: 0, life: o.life || 7 });
 }
 
-// 预测封锁幕 tt 秒后的幕线与唯一缺口中心（与引擎推进规则严格同构，供 AI 仿真与渲染共用）
-export function blockadeStateAt(h, tt) {
-  const activeNow = h.t >= h.warn;
-  const remWarn = activeNow ? 0 : Math.max(0, h.warn - h.t);
-  const span = h.axis === 'v' ? H : W;
-  const lo = h.gapW * 0.5 + 8, hi = span - h.gapW * 0.5 - 8;
-  const gap = clamp(h.gap + h.gapDir * h.gapSpeed * (remWarn * 0.35 + Math.max(0, tt - remWarn)), lo, hi);
-  const pos = h.pos + h.dir * h.speed * Math.max(0, tt - remWarn);
-  return { pos, gap, active: activeNow || tt >= remWarn, half: h.gapW * 0.5, thickness: h.thickness || 10 };
-}
-
 export function hazardHit(h, x, y, rad) {
-  if (h.kind === 'blockade') {
-    if (h.t < h.warn) return false;
-    const perp = h.axis === 'v' ? x : y;
-    const along = h.axis === 'v' ? y : x;
-    return Math.abs(perp - h.pos) < h.thickness * 0.5 + rad
-      && Math.abs(along - h.gap) > h.gapW * 0.5 - rad;
-  }
   if (h.t < h.warn || h.kind === 'portal' || h.kind === 'gravity') return false;
   if (h.kind === 'laser') {
     if (h.axis === 'h') return Math.abs(y - h.pos) < h.thickness * 0.5 + rad;

@@ -55,8 +55,6 @@ export class GameEngine {
     const baseCh = CHALLENGE_MODES.standard;
     const cfg = typeof challenge === 'string' ? CHALLENGE_MODES[challenge] : challenge;
     this.challenge = { ...baseCh, ...(cfg && typeof cfg === 'object' ? cfg : {}) };
-    this.chokeTimer = this.challenge.chokePeriod * 0.55;
-    this.chokeCount = 0;
     const bonus = save ? talentBonuses(save) : { hp: 0, damage: 0, move: 0, pickup: 0, luck: 0, regen: 0, reroll: 0, shield: 0 };
 
     this.time = 0;
@@ -148,7 +146,6 @@ export class GameEngine {
       noHit3: true, hitAt: Infinity, ults: 0, fevers: 0,
       exposures: 0, hitsTaken: 0, bulletExposures: 0, bulletHits: 0, contactExposures: 0, contactHits: 0,
       threatWindows: 0, threatFailures: 0, perfectDodges: 0, eventChoices: 0, guards: 0,
-      blockades: 0, blockadePassed: 0, blockadeHits: 0,
     };
 
     this.enemies = [];
@@ -286,7 +283,6 @@ export class GameEngine {
     this._updateEnemyBullets(dt);
     this._updateVortexes(dt);
     this._updateHazards(dt);
-    this._updateBlockade(dt);
     this._updateTurrets(dt);
     this._updateDrops(dt);
     this._updateSupplyPod(dt);
@@ -1764,64 +1760,6 @@ export class GameEngine {
     this.hazards = alive;
   }
 
-  // 唯一突破点：全屏封锁幕只留 1 个移动的窄缺口，穿过才能继续。
-  // 缺口位置按固定速度推进，AI 可预测，人类在高速弹幕下几乎无法反应。
-  _updateBlockade(dt) {
-    const ch = this.challenge;
-    if (!ch || !ch.choke) return;
-    const p = this.player;
-    const scale = this.enemyTimeScale || 1;
-    this.chokeTimer -= dt;
-    if (this.chokeTimer <= 0 && !this.hazards.some(h => h.kind === 'blockade')) {
-      this.chokeTimer = ch.chokePeriod ?? 22;
-      this.chokeCount++;
-      const axis = this.chokeCount % 2 === 1 ? 'v' : 'h';
-      const dir = this.chokeCount % 4 <= 2 ? 1 : -1;
-      const alongNow = axis === 'v' ? p.y : p.x;
-      const perpNow = axis === 'v' ? p.x : p.y;
-      const gapStart = alongNow + this.rng.range(-110, 110);
-      const b = {
-        kind: 'blockade', id: this.nextId++, axis, dir,
-        pos: perpNow - dir * (axis === 'v' ? 230 : 175),
-        gap: gapStart, gapDir: gapStart >= alongNow ? -1 : 1,
-        gapWidth: clamp(ch.chokeGap ?? 44, 28, 140),
-        speed: ch.chokeSpeed ?? 210,
-        gapSpeed: ch.gapSpeed ?? 130,
-        warn: 0.95, active: 1.7, t: 0,
-        damage: Math.max(8, Math.round(p.maxHp * 0.55)),
-        life: 4, maxLife: 4, hit: false, passed: false,
-      };
-      this.hazards.push(b);
-      this.stats.blockades++;
-      this.emit('blockade', { axis: b.axis, gapWidth: b.gapWidth, count: this.chokeCount });
-    }
-    for (const h of this.hazards) {
-      if (h.kind !== 'blockade') continue;
-      h.t += dt * scale;
-      const active = h.t >= h.warn;
-      h.gap += h.gapDir * h.gapSpeed * (active ? 1 : 0.35) * dt * scale;
-      if (active) h.pos += h.dir * h.speed * dt * scale;
-      const perp = h.axis === 'v' ? p.x : p.y;
-      const along = h.axis === 'v' ? p.y : p.x;
-      if (active && !h.hit && Math.abs(perp - h.pos) <= 10 + p.radius) {
-        const half = Math.max(6, h.gapWidth / 2 - p.radius * 0.35);
-        if (Math.abs(along - h.gap) > half) {
-          h.hit = true;
-          this._markThreat();
-          if (this._hurtPlayer(h.damage)) this.stats.blockadeHits++;
-          this.emit('blockadeHit', { gapWidth: h.gapWidth });
-        }
-      }
-      if (active && !h.passed && !h.hit
-        && (h.dir > 0 ? perp >= h.pos + 10 + p.radius : perp <= h.pos - 10 - p.radius)) {
-        h.passed = true;
-        this.stats.blockadePassed++;
-        this.emit('blockadePassed', { count: this.stats.blockadePassed });
-      }
-    }
-    this.hazards = this.hazards.filter(h => h.kind !== 'blockade' || h.t < h.warn + h.active);
-  }
-
   _updateDrops(dt) {
     const p = this.player;
     const pr = this.pickupRadius;
@@ -2191,9 +2129,6 @@ export class GameEngine {
       loreUnlocked: [...this.loreUnlocked],
       perfectDodges: this.stats.perfectDodges,
       eventChoices: this.stats.eventChoices,
-      blockades: this.stats.blockades,
-      blockadePassed: this.stats.blockadePassed,
-      blockadeHits: this.stats.blockadeHits,
       comboRank: this.comboRank,
       assisted: this.assisted,
       assistFlags: [...this.assistFlags],

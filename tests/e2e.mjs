@@ -407,14 +407,14 @@ try {
     return true;
   });
 
-  await check('自定义模式：唯一突破点 / 零补给 / 轨迹开关 / 超慢放 / 演算轮数', async () => {
+  await check('自定义模式：自然弹幕 / 零补给 / 轨迹开关 / 慢放倍速 / 演算轮数', async () => {
     await evalJS(`Starfall.observer.unlock(); document.getElementById('btn-observer').click()`);
     await evalJS(`document.querySelector('.obs-custom[data-custom="pure"]').click()`);
     let r = await evalJS(`(() => ({ path: Starfall.observer.flags.pathViz, danger: Starfall.observer.flags.dangerViz,
-      choke: Starfall.observer.flags.choke, custom: document.querySelectorAll('.obs-custom').length }))()`);
+      drop: Starfall.observer.flags.dropRate, custom: document.querySelectorAll('.obs-custom').length }))()`);
     assert.equal(r.path, false);
     assert.equal(r.danger, false);
-    assert.equal(r.choke, true);
+    assert.equal(r.drop, 0.04);
     assert.equal(r.custom, 4);
     await evalJS(`document.querySelector('.obs-pills[data-obs-group="replayScale"] button[data-val="0.12"]').click()`);
     await evalJS(`document.querySelector('.obs-pills[data-obs-group="computePasses"] button[data-val="8"]').click()`);
@@ -422,11 +422,12 @@ try {
     assert.equal(await evalJS(`Starfall.observer.flags.computePasses`), 8);
     await evalJS(`document.getElementById('btn-observer-close').click(); document.getElementById('btn-obs-limit').click()`);
     await evalJS(`Starfall.go('title'); Starfall.startRun('main', 'ranger')`);
-    r = await evalJS(`(() => ({ drop: Starfall.engine.challenge.dropRate, choke: Starfall.engine.challenge.choke,
+    r = await evalJS(`(() => ({ drop: Starfall.engine.challenge.dropRate,
+      blockades: Starfall.engine.hazards.filter(h => h.kind === 'blockade').length,
       pass: Starfall.observer.flags.computePasses, scale: Starfall.observer.flags.replayScale,
       drops: Starfall.engine.drops.length }))()`);
     assert.equal(r.drop, 0);
-    assert.equal(r.choke, true);
+    assert.equal(r.blockades, 0, '不得生成人为封锁幕');
     assert.equal(r.pass, 6);
     assert.equal(r.scale, 0.18);
     assert.equal(r.drops, 0, '极限模式结束时场上不应残留补给道具（经验晶体不算补给）');
@@ -454,12 +455,13 @@ try {
       const e = Starfall.engine;
       const fake = { x: e.player.x, y: e.player.y, xp: 12, isBoss:false, elite:false, score:10, radius:12, color:'#fff', type:'skitter', dead:false };
       for (let i = 0; i < 10; i++) { fake.dead = false; e._killEnemy(fake, 'test'); }
-      return { dropRate: e.challenge.dropRate, choke: e.challenge.choke,
+      return { dropRate: e.challenge.dropRate,
+        blockades: e.hazards.filter(h => h.kind === 'blockade').length,
         xpDrops: e.drops.filter(d => d.kind === 'xp').length,
         otherDrops: e.drops.filter(d => d.kind !== 'xp').length };
     })()`);
     assert.equal(r.dropRate, 1, '正常局掉率必须为 100%');
-    assert.equal(r.choke, false, '正常局不得继承唯一突破点');
+    assert.equal(r.blockades, 0, '正常局不得生成封锁幕');
     assert.equal(r.xpDrops, 10, '10 次击杀必须产出 10 颗经验晶体');
     assert.ok(r.otherDrops <= 10, '正常局星尘按概率掉落，不得异常刷屏');
     await evalJS(`localStorage.removeItem('starfall_custom_mode_v1'); Starfall.observer.applyPreset('reset')`);

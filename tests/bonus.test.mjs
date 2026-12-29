@@ -198,23 +198,20 @@ test('慢放默认关闭，手动开启后可回放并解说 AI 通过机制', (
   assert.equal(obs.replayTimeScale, 1);
 });
 
-test('自定义模式：饱和弹幕唯一零伤走廊 / 零补给 / 多轮反复演算 / 慢放可选', () => {
+test('自定义模式：自然高密弹幕 / 零补给 / 多轮反复演算 / 慢放可选', () => {
   const obs = new ObserverProtocol();
   const msg = obs.applyCustomMode('limit');
   assert.ok(msg.includes('AI 极限演算'));
   assert.equal(obs.flags.dropRate, 0);
-  assert.equal(obs.flags.saturation, true);
-  assert.equal(obs.flags.corridorWidth, 36);
   assert.equal(obs.flags.computePasses, 6);
   assert.equal(obs.flags.replayScale, 0.18);
   assert.equal(obs.flags.replayDur, 3.2);
   assert.equal(obs.flags.autoReplay, false, '极限模式慢放必须默认关闭');
   const e = new DodgeEngine({ difficulty: 'singularity', seed: 7, observer: obs,
-    challenge: { dropRate: 0, saturation: true, corridorWidth: 36 } });
+    challenge: { dropRate: 0 } });
   obs.syncEngine(e, 0);
   for (let i = 0; i < 60 * 2; i++) e.step(1 / 60, { x: 0, y: 0 });
-  assert.ok(e.corridor, '极限模式应形成唯一零伤走廊');
-  assert.equal(e.corridor.half * 2, 36);
+  assert.equal(e.corridor, undefined, '不得存在人为唯一走廊');
   assert.equal(e.hazards.filter(h => h.kind === 'blockade').length, 0, '不再生成封锁幕');
   assert.equal(e.pickups.length, 0, '零补给不应生成任何拾取物');
   e.player.invuln = 99;
@@ -226,7 +223,7 @@ test('自定义模式：饱和弹幕唯一零伤走廊 / 零补给 / 多轮反�
   }
   assert.ok(obs.compute.passes >= 6, 'AI 应执行 6 轮反复演算');
   assert.ok(obs.compute.iterations > 100, 'AI 应累计多轮轨迹计算');
-  assert.ok(sawTarget, 'AI 应预测唯一零伤走廊未来中心');
+  assert.ok(sawTarget, 'AI 应给出本帧规划落点');
   assert.equal(obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过'), false, '未手动开启时不得慢放');
   obs.setFlag('autoReplay', true);
   assert.equal(obs.triggerReplay('测试', '人类躲不掉', 'AI 逐轮演算穿过'), true, '手动开启后可慢放');
@@ -237,7 +234,6 @@ test('自定义模式：饱和弹幕唯一零伤走廊 / 零补给 / 多轮反�
 test('相位复活在弹幕遍历中途触发不应崩溃', () => {
   const obs = new ObserverProtocol();
   obs.applyCustomMode('limit');
-  obs.setFlag('saturation', false); // 关闭唯一零伤走廊，专测遍历中途复活
   const e = new DodgeEngine({ difficulty: 'normal', seed: 11, observer: obs });
   obs.syncEngine(e, 0);
   e.player.hp = 1; e.player.invuln = 0;
@@ -333,6 +329,32 @@ test('v2.5：阶段试炼轮换、达成即时奖励，且零补给挑战不回�
   assert.equal(s.player.hp, 4, '零补给试炼不得回血');
   assert.equal(s.player.guardCharges, 0, '零补给试炼不得给护盾');
   assert.ok(s.stats.trialStars > 0, '零补给试炼仍给分数星尘');
+});
+
+test('v2.7：五档难度梯度明确区分，前四档人类可玩，AI 全档可演算，无人为走廊', () => {
+  assert.equal(DIFFICULTIES.length, 5);
+  for (let i = 1; i < DIFFICULTIES.length; i++) {
+    const a = DIFFICULTIES[i - 1], b = DIFFICULTIES[i];
+    assert.ok(b.bulletSpeed > a.bulletSpeed, `${b.name} 弹速应高于 ${a.name}`);
+    assert.ok(b.density > a.density, `${b.name} 密度应高于 ${a.name}`);
+    assert.ok(b.hp < a.hp, `${b.name} 生命应少于 ${a.name}`);
+    assert.ok(b.attackGap < a.attackGap, `${b.name} 招式节奏应更快`);
+    assert.ok(b.phaseLen < a.phaseLen, `${b.name} 阶段间隔应更短`);
+    assert.ok(b.scoreMult > a.scoreMult, `${b.name} 得分倍率应更高`);
+  }
+  assert.equal(DIFFICULTIES.filter(d => !d.aiOnly).length, 4, '前四档均为人类可玩难度');
+  const e = new DodgeEngine({ difficulty: 'hard', seed: 33 });
+  assert.equal(e.corridor, undefined, '不得存在人为唯一零伤走廊');
+  assert.equal(e.hazards.filter(h => h.kind === 'blockade').length, 0);
+  const obs = new ObserverProtocol();
+  obs.applyPreset('spectacle');
+  const eh = new DodgeEngine({ difficulty: 'normal', seed: 33, observer: obs });
+  obs.syncEngine(eh, 0);
+  for (let i = 0; i < 60 * 3; i++) {
+    obs.syncEngine(eh, 1 / 60);
+    eh.step(1 / 60, obs.autoInput(eh, 1 / 60));
+  }
+  assert.equal(eh.stats.hits, 0, 'AI 在标准难度应零伤');
 });
 
 console.log(`\n结果：${passed} 组全部通过`);
