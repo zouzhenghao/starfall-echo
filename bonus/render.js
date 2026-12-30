@@ -4,6 +4,9 @@ import { stepSoulMotion } from './engine.js';
 import { hazardHit } from './patterns.js';
 
 const W = ARENA.w, H = ARENA.h;
+// 渲染几何与碰撞几何共用同一组定义，避免「看起来碰到却没扣血」
+export const bulletCoreRadius = b => b.r * 0.78;
+export const heartCoreRadius = engine => engine.hitRadius;
 const HEART = [
   '..##...##..',
   '.####.####.',
@@ -24,13 +27,40 @@ export class Renderer {
     this.resize();
   }
   resize() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.canvas.width = W * dpr;
-    this.canvas.height = H * dpr;
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 按真实 CSS 显示尺寸 × 设备像素比分配物理像素，避免固定 360×dpr 在放大/缩放时插值发糊
+    const rect = this.canvas.getBoundingClientRect();
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const cssW = rect.width || W;
+    const pw = Math.max(W, Math.round(cssW * dpr));
+    const ph = Math.max(H, Math.round(pw * H / W));
+    if (this.canvas.width !== pw || this.canvas.height !== ph) {
+      this.canvas.width = pw;
+      this.canvas.height = ph;
+    }
+    this.sx = pw / W;
+    this.sy = ph / H;
+    this.ctx.setTransform(this.sx, 0, 0, this.sy, 0, 0);
+    this.ctx.imageSmoothingEnabled = false;
+    this._lastCssW = Math.round(cssW * dpr);
+    this._lastDpr = dpr;
+  }
+
+  // 每帧检查容器尺寸与浏览器缩放变化，无需等待 resize 事件
+  syncSize() {
+    const rect = this.canvas.getBoundingClientRect();
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const w = Math.round((rect.width || W) * dpr);
+    if (w !== this._lastCssW || dpr !== this._lastDpr) this.resize();
+  }
+
+  // 把矩形边缘对齐到物理像素网格，消除像素心形的半像素模糊
+  _snap(v, axis = 'x') {
+    const s = axis === 'x' ? this.sx : this.sy;
+    return Math.round(v * s) / s;
   }
 
   render(engine, observer, dt) {
+    this.syncSize();
     const ctx = this.ctx;
     const shake = this.shake || 0;
     if (shake > 0) this.shake = Math.max(0, shake - dt * 2.6);
@@ -50,7 +80,8 @@ export class Renderer {
     this._bullets(ctx, engine.bullets, engine.time);
     this._pickups(ctx, engine.pickups, engine.time);
     this._effects(ctx, engine.effects);
-    this._soul(ctx, engine.player, engine.time);
+    this._soul(ctx, engine);
+    this._graze(ctx, engine);
     if ((flags.pathViz || replay) && observer.lastPlan) this._aiPath(ctx, engine, observer);
     if (flags.pathViz && observer.compute?.target) {
       const t = observer.compute.target;
@@ -74,28 +105,69 @@ export class Renderer {
     for (let y = Math.floor((t * 18) % 4); y < H; y += 4) ctx.fillRect(0, y, W, 1);
   }
 
-  _soul(ctx, p, t) {
+  _soul(ctx, engine) {
+    const p = engine.player, t = engine.time;
     const px = Math.round(p.x), py = Math.round(p.y);
     const mode = HEART_MODES[p.mode] || HEART_MODES.red;
     const pulse = p.invuln > 0 && Math.floor(t * 18) % 2 === 0;
     ctx.save();
-    ctx.shadowBlur = p.kr > 0 ? 16 : 12;
+    ctx.shadowBlur = p.kr > 0 ? 8 : 6;
     ctx.shadowColor = p.kr > 0 ? '#c47bff' : mode.color;
     ctx.fillStyle = pulse ? '#ffffff' : mode.color;
     const u = 1.15, ox = px - 5.5 * u, oy = py - 5 * u;
     for (let r = 0; r < HEART.length; r++)
       for (let c = 0; c < HEART[r].length; c++)
-        if (HEART[r][c] === '#') ctx.fillRect(Math.round(ox + c * u), Math.round(oy + r * u), Math.ceil(u), Math.ceil(u));
+        if (HEART[r][c] === '#') {
+          const x0 = this._snap(ox + c * u, 'x'), y0 = this._snap(oy + r * u, 'y');
+          const x1 = this._snap(ox + (c + 1) * u, 'x'), y1 = this._snap(oy + (r + 1) * u, 'y');
+          ctx.fillRect(x0, y0, Math.max(1 / this.sx, x1 - x0), Math.max(1 / this.sy, y1 - y0));
+        }
     ctx.restore();
+
+    // 真实判定可视层：白色实心核心 = engine.hitRadius，黑底描边强化对比
+    // 与弹幕实心判定圆/球心白点直接比对，观众可清楚看出「有没有碰到」
+    const hitR = engine.hitRadius;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,.92)';
+    ctx.beginPath(); ctx.arc(px, py, hitR + 1.1, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff8fa';
-    ctx.beginPath(); ctx.arc(px, py, Math.max(1.1, p.hitRadius * 0.42), 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, heartCoreRadius(engine), 0, Math.PI * 2); ctx.fill();
+    if (p.invuln > 0) {
+      ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 1;
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath(); ctx.arc(px, py, hitR + 2.6, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // 免疫状态明确标识：无敌虚线环、橙心移动橙环、冲刺/格挡青环
+    if (p.mode === 'orange') {
+      ctx.strokeStyle = Math.hypot(p.vx, p.vy) > 26 ? 'rgba(255,174,77,.95)' : 'rgba(255,174,77,.35)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(px, py, hitR + 3.2, 0, Math.PI * 2); ctx.stroke();
+    }
     if (p.dashTime > 0) {
-      ctx.strokeStyle = 'rgba(126,231,255,.9)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(px, py, 12, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(126,231,255,.95)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(px, py, hitR + 6, 0, Math.PI * 2); ctx.stroke();
     }
     if (p.guardCharges > 0) {
       ctx.strokeStyle = 'rgba(126,231,255,.85)'; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.arc(px, py, 10 + Math.sin(t * 8) * 1.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(px, py, hitR + 8.5 + Math.sin(t * 8) * 1.5, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 擦弹近失提示：判定边缘之间只差 0~2.2px 时闪一个小白点，让「差一点没碰到」看得见
+  _graze(ctx, engine) {
+    const p = engine.player, hitR = engine.hitRadius;
+    for (const b of engine.bullets) {
+      if (b.spawnGrace > 0) continue;
+      if (b.x < -20 || b.x > W + 20 || b.y < -20 || b.y > H + 20) continue;
+      const gap = Math.hypot(b.x - p.x, b.y - p.y) - (bulletCoreRadius(b) + hitR);
+      if (gap > 0 && gap < 2.2) {
+        const mx = this._snap((p.x + b.x) / 2, 'x');
+        const my = this._snap((p.y + b.y) / 2, 'y');
+        ctx.fillStyle = 'rgba(255,255,255,.9)';
+        ctx.fillRect(mx, my, Math.max(0.8, 1 / this.sx), Math.max(0.8, 1 / this.sy));
+      }
     }
   }
 
@@ -103,14 +175,22 @@ export class Renderer {
     for (const b of bullets) {
       if (b.x < -30 || b.x > W + 30 || b.y < -30 || b.y > H + 30) continue;
       ctx.save(); ctx.translate(b.x, b.y);
+      const core = bulletCoreRadius(b); // 与 bulletHits 的 b.r*0.78 严格一致
+      const phaseAlpha = b.kind === 'phase' ? (b.data.wait > 0 ? 0.5 : 0.9) : 1;
+      // 外层淡光晕 = 视觉边界（不参与判定）；实心圆 = 真实判定边界；球心白点 = 比对基准
+      ctx.globalAlpha = phaseAlpha * 0.3;
       ctx.fillStyle = b.color;
-      ctx.shadowBlur = b.kind === 'heavy' || b.kind === 'phase' || b.kind === 'mine' ? 10 : 5;
-      ctx.shadowColor = b.color;
-      if (b.kind === 'phase') ctx.globalAlpha = b.data.wait > 0 ? 0.55 : 0.9;
       ctx.beginPath(); ctx.arc(0, 0, b.r, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = phaseAlpha;
+      ctx.shadowBlur = b.kind === 'heavy' || b.kind === 'phase' || b.kind === 'mine' ? 3 : 1;
+      ctx.shadowColor = b.color;
+      ctx.beginPath(); ctx.arc(0, 0, core, 0, Math.PI * 2); ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(255,255,255,.72)';
-      ctx.fillRect(-b.r * 0.42, -b.r * 0.45, Math.max(1.2, b.r * 0.32), Math.max(1.2, b.r * 0.32));
+      ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 0.6;
+      ctx.beginPath(); ctx.arc(0, 0, core, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.95)';
+      ctx.beginPath(); ctx.arc(0, 0, Math.max(1.2, core * 0.35), 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
       if (b.kind === 'mine') {
         ctx.strokeStyle = `rgba(255,95,109,${0.4 + 0.45 * Math.sin(t * 12) ** 2})`;
         ctx.lineWidth = 1.2;

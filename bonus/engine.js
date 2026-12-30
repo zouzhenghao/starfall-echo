@@ -383,7 +383,6 @@ export class DodgeEngine {
 
   _updateHazards(dt) {
     const p = this.player;
-    const hitR = this.hitRadius;
     for (let i = this.hazards.length - 1; i >= 0; i--) {
       const h = this.hazards[i];
       if (h.hitCd > 0) h.hitCd -= dt;
@@ -408,17 +407,27 @@ export class DodgeEngine {
           p.y = clamp(p.y + dy / d * f, 6 + p.radius, H - 6 - p.radius);
         }
       }
-      if (hazardHit(h, p.x, p.y, hitR + (p.mode === 'blue' && h.kind === 'spike' ? 4 : 0))) {
-        if (p.guardCharges > 0 && (this.ob?.flags.autoGuard || p.guardWindow > 0)) {
-          if (!this.ob?.flags.autoGuard) p.guardCharges--;
-          this.stats.guards++;
-          this.emit('guard', {});
-          continue;
-        }
-        if ((h.hitCd || 0) <= 0) {
-          h.hitCd = 0.6;
-          this.stats.exposures++;
-        }
+    }
+  }
+
+  // 机关伤害判定放在心形移动之后，与 AI 物理同构仿真的位置时序保持一致
+  _checkHazardHits() {
+    const p = this.player;
+    const hitR = this.hitRadius;
+    for (const h of this.hazards) {
+      if (!hazardHit(h, p.x, p.y, hitR + (p.mode === 'blue' && h.kind === 'spike' ? 4 : 0))) continue;
+      if (p.guardCharges > 0 && (this.ob?.flags.autoGuard || p.guardWindow > 0)) {
+        if (!this.ob?.flags.autoGuard) p.guardCharges--;
+        this.stats.guards++;
+        this.effects.push({ kind: 'guard', x: p.x, y: p.y, t: 0, max: 0.28 });
+        this.emit('guard', {});
+        continue;
+      }
+      if ((h.hitCd || 0) <= 0) {
+        h.hitCd = 0.6;
+        this.stats.exposures++;
+        // 激光 / 地刺与子弹同构：命中必须扣血，与 AI 仿真中的致命判定保持一致
+        this._hit(1);
       }
     }
   }
@@ -528,6 +537,7 @@ export class DodgeEngine {
       dashX: p.dashX, dashY: p.dashY,
     };
     stepSoulMotion(p, input, simDt, opts);
+    this._checkHazardHits();
     runAttackState(this, this.attack, simDt);
     this._updateBullets(simDt);
     this._updatePickups(simDt);

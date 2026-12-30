@@ -169,7 +169,7 @@ function updateBattleUI() {
   const trialEl = $('#trial-tag');
   trialEl.textContent = engine.trialDone
     ? `❖ ${tr.icon} ${tr.name} 达成`
-    : `❖ ${tr.icon} ${tr.name} ${engine.trialProgress}/${tr.goal}`;
+    : `❖ ${tr.icon} ${tr.name} ${Math.floor(engine.trialProgress)}/${tr.goal}`;
   trialEl.classList.toggle('done', engine.trialDone);
   trialEl.title = `${tr.desc} · 奖励：${tr.reward.shield ? `护盾 +${tr.reward.shield} ` : ''}${tr.reward.heal ? `回血 +${tr.reward.heal} ` : ''}星尘 +${tr.reward.dust}`;
   $('#soul-tag').textContent = `${hm.icon} ${hm.name}`;

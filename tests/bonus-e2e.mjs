@@ -337,6 +337,27 @@ try {
     return true;
   });
 
+  await check('画布物理分辨率跟随 CSS 尺寸与 DPR，不插值发糊', async () => {
+    const measure = () => evalJS(`(() => {
+      const c = document.getElementById('arena-canvas');
+      const r = c.getBoundingClientRect();
+      return { w: c.width, h: c.height, cw: r.width, ch: r.height, dpr: window.devicePixelRatio,
+        smooth: c.getContext('2d').imageSmoothingEnabled };
+    })()`);
+    const d1 = await measure();
+    assert.ok(Math.abs(d1.w - Math.round(d1.cw * d1.dpr)) <= 1, `DPR1 像素未对齐: ${JSON.stringify(d1)}`);
+    assert.ok(Math.abs(d1.h - Math.round(d1.ch * d1.dpr)) <= 1, `DPR1 高度未对齐: ${JSON.stringify(d1)}`);
+    assert.equal(d1.smooth, false);
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await sleep(250);
+    const d2 = await measure();
+    assert.ok(Math.abs(d2.w - Math.round(d2.cw * d2.dpr)) <= 1, `DPR2 像素未对齐: ${JSON.stringify(d2)}`);
+    assert.ok(d2.w > d1.w, 'DPR2 应提升物理像素密度');
+    assert.equal(d2.smooth, false);
+    await screenshot('shot-bonus-clarity.jpg');
+    return true;
+  });
+
   console.log(`\n结果：${passed} 项全部通过 · 控制台 0 错误`);
 } finally {
   try { ws?.close(); } catch {}
